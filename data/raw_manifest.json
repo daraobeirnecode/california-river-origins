@@ -1,0 +1,86 @@
+{
+ "nhd18_NHDSnapshot": {
+  "url": "https://dmap-data-commons-ow.s3.amazonaws.com/NHDPlusV21/Data/NHDPlusCA/NHDPlusV21_CA_18_NHDSnapshot_05.7z",
+  "bytes": 63156196,
+  "sha256": "6e51ee61700d5ee40e1584d42a9266d4b1af635692787e131e68a2919796708f",
+  "last_modified": "Fri, 16 Dec 2022 18:56:31 GMT",
+  "downloaded": "2026-12-29"
+ },
+ "nhd18_NHDPlusAttributes": {
+  "url": "https://dmap-data-commons-ow.s3.amazonaws.com/NHDPlusV21/Data/NHDPlusCA/NHDPlusV21_CA_18_NHDPlusAttributes_08.7z",
+  "bytes": 14292286,
+  "sha256": "bd30342032091493ecc7ce8065c95112fa02639060156852a5463077f551b3d0",
+  "last_modified": "Fri, 16 Dec 2022 18:56:30 GMT",
+  "downloaded": "2026-12-29"
+ },
+ "nhd16_NHDSnapshot": {
+  "url": "https://dmap-data-commons-ow.s3.amazonaws.com/NHDPlusV21/Data/NHDPlusGB/NHDPlusV21_GB_16_NHDSnapshot_06.7z",
+  "bytes": 51330036,
+  "sha256": "659e4b48dd22a4bd1f82334df238376aa470426ed5ec82b3d8b746ee761ab720",
+  "last_modified": "Fri, 16 Dec 2022 18:57:22 GMT",
+  "downloaded": "2026-12-29"
+ },
+ "nhd16_NHDPlusAttributes": {
+  "url": "https://dmap-data-commons-ow.s3.amazonaws.com/NHDPlusV21/Data/NHDPlusGB/NHDPlusV21_GB_16_NHDPlusAttributes_06.7z",
+  "bytes": 9555402,
+  "sha256": "ad71a8cefa5cdec83ade91acf7dda5055127706ecafab9c8c0ee4cca60db14d4",
+  "last_modified": "Fri, 16 Dec 2022 18:57:18 GMT",
+  "downloaded": "2026-12-29"
+ },
+ "nhd15_NHDSnapshot": {
+  "url": "https://dmap-data-commons-ow.s3.amazonaws.com/NHDPlusV21/Data/NHDPlusCO/NHDPlus15/NHDPlusV21_CO_15_NHDSnapshot_04.7z",
+  "bytes": 56569362,
+  "sha256": "95caa5585dcec015dbd2840048bbf11a619827d470bc6812e9341e65ec26de9d",
+  "last_modified": "Fri, 16 Dec 2022 18:57:05 GMT",
+  "downloaded": "2026-12-29"
+ },
+ "nhd15_NHDPlusAttributes": {
+  "url": "https://dmap-data-commons-ow.s3.amazonaws.com/NHDPlusV21/Data/NHDPlusCO/NHDPlus15/NHDPlusV21_CO_15_NHDPlusAttributes_09.7z",
+  "bytes": 10049371,
+  "sha256": "deb0c9c68738bcb3e26617b81ce572fdd979dd546e00d235daafd3a4e9bbc68a",
+  "last_modified": "Fri, 16 Dec 2022 18:57:01 GMT",
+  "downloaded": "2026-12-29"
+ },
+ "nhd14_NHDSnapshot": {
+  "url": "https://dmap-data-commons-ow.s3.amazonaws.com/NHDPlusV21/Data/NHDPlusCO/NHDPlus14/NHDPlusV21_CO_14_NHDSnapshot_07.7z",
+  "bytes": 47821267,
+  "sha256": "c974932067fe8ddfbf5eda7ce9895a50cbe4c655ba478e78088db4b4256d2c80",
+  "last_modified": "Fri, 16 Dec 2022 18:56:46 GMT",
+  "downloaded": "2026-12-29"
+ },
+ "nhd14_NHDPlusAttributes": {
+  "url": "https://dmap-data-commons-ow.s3.amazonaws.com/NHDPlusV21/Data/NHDPlusCO/NHDPlus14/NHDPlusV21_CO_14_NHDPlusAttributes_10.7z",
+  "bytes": 8591365,
+  "sha256": "459f228e5bf48003e65f583adb5f8ed8889e3fb47e56976f33169db0360c621b",
+  "last_modified": "Fri, 16 Dec 2022 18:56:44 GMT",
+  "downloaded": "2026-12-29"
+ },
+ "nid": {
+  "url": "https://nid.sec.usace.army.mil/api/nation/csv",
+  "bytes": 69761788,
+  "sha256": "b3ef76161022d55361744200928e732dae46d9b68862dd5fe21cb73f8416f1d3",
+  "last_modified": null,
+  "downloaded": "2026-12-29"
+ },
+ "eco_l3": {
+  "url": "https://dmap-prod-oms-edc.s3.us-east-1.amazonaws.com/ORD/Ecoregions/us/us_eco_l3.zip",
+  "bytes": 28424315,
+  "sha256": "9a65f63cf10d7386aa0d2b0f39c9d0ac3d51bf742eb59d750abcf65ecc12f633",
+  "last_modified": "Thu, 14 Nov 2024 17:09:20 GMT",
+  "downloaded": "2026-12-29"
+ },
+ "tiger_state": {
+  "url": "https://www2.census.gov/geo/tiger/TIGER2024/STATE/tl_2024_us_state.zip",
+  "bytes": 9954307,
+  "sha256": "ad00cbe66c7177091b668cee202e93d4a1ddcee271c28d1c9f9874af59c04b92",
+  "last_modified": "Fri, 27 Jun 2025 20:04:34 GMT",
+  "downloaded": "2026-12-29"
+ },
+ "cb_state": {
+  "url": "https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_state_500k.zip",
+  "bytes": 3242450,
+  "sha256": "3e81cbb6cf5f60d9b01ef3e730afa14d61ce5f784252a0b33a696135e71447bc",
+  "last_modified": "Thu, 10 Apr 2025 16:25:58 GMT",
+  "downloaded": "2026-12-29"
+ }
+}

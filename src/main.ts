@@ -1,0 +1,301 @@
+import { Map as MapLibre, NavigationControl, addProtocol, setWorkerUrl } from 'maplibre-gl';
+import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, LineLayerSpecification, MapMouseEvent, StyleSpecification } from 'maplibre-gl';
+import type { Geometry, Position } from 'geojson';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import { Protocol } from 'pmtiles';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import './style.css';
+import { TraceTable, type Dam, type Range, type Reach, type Upstream } from './trace';
+
+setWorkerUrl(workerUrl);
+addProtocol('pmtiles', new Protocol().tile);
+
+const DATA = new URL(`${import.meta.env.BASE_URL}data/`, document.baseURI).href;
+const BOUNDS: [number, number, number, number] = [-124.48, 32.53, -114.13, 42.01];
+const FONT = ['Segoe UI', 'Helvetica Neue', 'Arial', 'sans-serif'];
+const mobile = window.matchMedia('(max-width: 760px)');
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+const el = (tag: string, cls = '', text = ''): HTMLElement => {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text) node.textContent = text;
+  return node;
+};
+const num = (v: number, digits = 0) => v.toLocaleString('en-US', { maximumFractionDigits: digits });
+
+const state = { origin: -1, dams: false, canals: true, lakes: true, relief: false, selected: null as number | null };
+const ORIGIN_ORDER = [3, 0, 2, 1, 4, 5, 6, 7, 8];
+
+// ---------------------------------------------------------------- style
+const byOrder = (values: number[]): ExpressionSpecification =>
+  ['interpolate', ['linear'], ['get', 's'], ...values.flatMap((v, i) => [i + 1, v])] as unknown as ExpressionSpecification;
+/** Interpolate a per-order value across zoom levels. */
+const byZoom = (stops: [number, number[]][]): ExpressionSpecification =>
+  ['interpolate', ['exponential', 1.35], ['zoom'], ...stops.flatMap(([z, v]) => [z, byOrder(v)])] as unknown as ExpressionSpecification;
+
+const CORE_WIDTH: [number, number[]][] = [
+  [4.2, [0.35, 0.42, 0.55, 0.75, 1, 1.3, 1.6]], [5.4, [0.45, 0.6, 0.85, 1.2, 1.7, 2.3, 2.9]], [8, [0.8, 1.05, 1.5, 2.1, 2.9, 3.8, 4.6]], [12, [1.5, 2.1, 3, 4.2, 5.6, 7.2, 8.6]],
+];
+const scaled = (f: number, add = 0) => byZoom(CORE_WIDTH.map(([z, v]) => [z, v.map((x) => x * f + add)]));
+const CORE_OPACITY = byZoom([[5, [0.42, 0.6, 0.8, 0.95, 1, 1, 1]], [7.5, [0.6, 0.75, 0.9, 1, 1, 1, 1]], [10, [0.85, 0.92, 1, 1, 1, 1, 1]]]);
+
+function buildStyle(t: TraceTable): StyleSpecification {
+  const color = ['match', ['get', 'o'], ...t.meta.origins.flatMap((o, i) => [i, o.color]), '#ffffff'] as unknown as ExpressionSpecification;
+  const river = (id: string, paint: LineLayerSpecification['paint'], filter?: FilterSpecification): LineLayerSpecification => ({
+    id, type: 'line', source: 'tiles', 'source-layer': 'rivers', ...(filter ? { filter } : {}),
+    layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 's'] }, paint,
+  });
+  const label = { 'text-font': FONT, 'text-field': ['get', 'name'] as ExpressionSpecification };
+  return {
+    version: 8,
+    sources: {
+      tiles: { type: 'vector', url: `pmtiles://${DATA}ca-rivers.pmtiles` },
+      overlay: { type: 'geojson', data: `${DATA}overlay.geojson` },
+      dam: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+    },
+    layers: [
+      { id: 'bg', type: 'background', paint: { 'background-color': '#04060c' } },
+      { id: 'ca', type: 'fill', source: 'overlay', filter: ['==', ['get', 'kind'], 'ca'], paint: { 'fill-color': '#141821' } },
+      { id: 'lakes', type: 'fill', source: 'tiles', 'source-layer': 'lakes', paint: { 'fill-color': '#17395a', 'fill-opacity': 0.9 } },
+      { id: 'canals', type: 'line', source: 'tiles', 'source-layer': 'canals', paint: {
+        'line-color': '#7f93a8', 'line-dasharray': [3, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.5, 9, 0.9, 12, 1.5],
+        'line-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.35, 9, 0.6] } },
+      river('rivers-glow', { 'line-color': color, 'line-width': scaled(5, 1.2), 'line-blur': scaled(4, 1.2), 'line-opacity': byOrder([0, 0.05, 0.12, 0.22, 0.3, 0.36, 0.4]) }, ['>=', ['get', 's'], 2]),
+      river('rivers-reg-glow', { 'line-color': '#eaf6ff', 'line-width': scaled(4, 1), 'line-blur': scaled(3.2, 1), 'line-opacity': 0.26 }, ['==', ['get', 'r'], 1]),
+      river('rivers', { 'line-color': color, 'line-width': scaled(1), 'line-opacity': CORE_OPACITY }),
+      river('rivers-hot', { 'line-color': '#ffffff', 'line-width': scaled(0.42), 'line-opacity': byOrder([0, 0, 0.1, 0.35, 0.5, 0.6, 0.65]) }, ['>=', ['get', 's'], 3]),
+      river('rivers-reg', { 'line-color': '#ffffff', 'line-width': scaled(0.55, 0.2), 'line-opacity': 0.82 }, ['==', ['get', 'r'], 1]),
+      { id: 'aqueducts', type: 'line', source: 'overlay', filter: ['==', ['get', 'kind'], 'aqueduct'], layout: { 'line-join': 'round' }, paint: {
+        'line-color': '#b7c7d8', 'line-dasharray': [3, 1.6], 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1.1, 9, 2, 12, 3], 'line-opacity': 0.85 } },
+      river('trace-glow', { 'line-color': color, 'line-width': scaled(5, 3), 'line-blur': scaled(4, 3), 'line-opacity': 0.4 }, ['literal', false]),
+      river('trace', { 'line-color': color, 'line-width': scaled(1.35, 0.35) }, ['literal', false]),
+      river('trace-hot', { 'line-color': '#ffffff', 'line-width': scaled(0.6), 'line-opacity': byOrder([0.15, 0.3, 0.5, 0.7, 0.8, 0.85, 0.9]) }, ['literal', false]),
+      river('trace-pick', { 'line-color': '#ffffff', 'line-width': scaled(1.2, 1) }, ['literal', false]),
+      river('hit', { 'line-color': '#000', 'line-width': 14, 'line-opacity': 0 }),
+      { id: 'lake-labels', type: 'symbol', source: 'overlay', filter: ['all', ['==', ['get', 'kind'], 'lake'], ['<=', ['get', 'z'], ['zoom']]],
+        layout: { ...label, 'text-size': ['interpolate', ['linear'], ['zoom'], 5, 11, 10, 14], 'symbol-sort-key': ['get', 'z'], 'text-padding': 6 },
+        paint: { 'text-color': '#a9d2f5', 'text-halo-color': '#04060c', 'text-halo-width': 1.8 } },
+      { id: 'aqueduct-labels', type: 'symbol', source: 'overlay', filter: ['all', ['==', ['get', 'kind'], 'aqueduct-label'], ['<=', ['get', 'z'], ['zoom']]],
+        layout: { ...label, 'text-size': ['interpolate', ['linear'], ['zoom'], 4, 11, 9, 14], 'text-anchor': ['get', 'anchor'], 'text-offset': [0.6, 0.2], 'text-max-width': 14, 'symbol-sort-key': ['get', 'z'] },
+        paint: { 'text-color': '#ffffff', 'text-halo-color': '#04060c', 'text-halo-width': 2.2 } },
+      { id: 'dam', type: 'circle', source: 'dam', paint: { 'circle-radius': 5, 'circle-color': '#04060c', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } },
+      { id: 'dam-label', type: 'symbol', source: 'dam', layout: { ...label, 'text-size': 13, 'text-offset': [0, 1.1], 'text-anchor': 'top' },
+        paint: { 'text-color': '#ffffff', 'text-halo-color': '#04060c', 'text-halo-width': 2 } },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------- filters
+function applyFilters(map: MapLibre): void {
+  const parts: ExpressionSpecification[] = [];
+  if (state.origin >= 0) parts.push(['==', ['get', 'o'], state.origin]);
+  if (state.dams) parts.push(['==', ['get', 'r'], 1]);
+  const own: Record<string, ExpressionSpecification[]> = {
+    'rivers-glow': [['>=', ['get', 's'], 2]], 'rivers-reg-glow': [['==', ['get', 'r'], 1]], rivers: [], 'rivers-hot': [['>=', ['get', 's'], 3]],
+    'rivers-reg': [['==', ['get', 'r'], 1]], hit: [],
+  };
+  for (const [id, base] of Object.entries(own)) map.setFilter(id, ['all', ...base, ...parts] as unknown as FilterSpecification);
+  const show = (ids: string[], on: boolean) => ids.forEach((id) => map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'));
+  show(['canals', 'aqueducts', 'aqueduct-labels'], state.canals);
+  show(['lakes', 'lake-labels'], state.lakes);
+  if (state.relief && !map.getSource('relief')) {
+    void fetch(`${DATA}hillshade.json`).then((r) => r.json()).then((coordinates) => {
+      if (map.getSource('relief')) return;
+      map.addSource('relief', { type: 'image', url: `${DATA}hillshade.webp`, coordinates });
+      map.addLayer({ id: 'relief', type: 'raster', source: 'relief', paint: { 'raster-opacity': 0.95 } }, 'lakes');
+      show(['relief'], state.relief);
+    });
+  } else if (map.getLayer('relief')) show(['relief'], state.relief);
+}
+
+const inRanges = (ranges: Range[]): FilterSpecification =>
+  ['any', ...ranges.map(([a, b]) => ['all', ['>=', ['id'], a + 1], ['<', ['id'], b + 1]])] as unknown as FilterSpecification;
+
+function showTrace(map: MapLibre, trace: Upstream | null, reach: Reach | null): void {
+  const none = ['literal', false] as unknown as FilterSpecification;
+  for (const id of ['trace-glow', 'trace', 'trace-hot']) map.setFilter(id, trace ? inRanges(trace.ranges) : none);
+  map.setFilter('trace-pick', reach ? ['==', ['id'], reach.id + 1] : none);
+  const dim = trace ? 0.16 : 1;
+  map.setPaintProperty('rivers', 'line-opacity', trace ? dim : CORE_OPACITY);
+  map.setPaintProperty('rivers-glow', 'line-opacity', trace ? 0.02 : byOrder([0, 0.05, 0.12, 0.22, 0.3, 0.36, 0.4]));
+  map.setPaintProperty('rivers-hot', 'line-opacity', trace ? 0 : byOrder([0, 0, 0.1, 0.35, 0.5, 0.6, 0.65]));
+  map.setPaintProperty('rivers-reg', 'line-opacity', trace ? 0.08 : 0.82);
+  map.setPaintProperty('rivers-reg-glow', 'line-opacity', trace ? 0.02 : 0.26);
+  const dam = reach?.dam;
+  (map.getSource('dam') as GeoJSONSource).setData({
+    type: 'FeatureCollection',
+    features: dam ? [{ type: 'Feature', properties: { name: dam[0] }, geometry: { type: 'Point', coordinates: [dam[5], dam[6]] } }] : [],
+  });
+}
+
+// ---------------------------------------------------------------- card
+const damLine = (d: Dam): string => {
+  const parts = [d[1] && d[1] !== d[0] ? d[1] : null, d[2] ? `${num(d[2])} ft high` : null, d[3] ? `${num(d[3])} acre-ft` : null, d[4] ? `built ${d[4]}` : null];
+  return parts.filter(Boolean).join(', ');
+};
+
+function renderCard(t: TraceTable, r: Reach, up: Upstream, close: () => void): void {
+  const card = $('#card');
+  const main = t.meta.origins[r.origins[0].index];
+  const top = el('div', 'card-top');
+  const title = el('h2', '', r.name ?? 'Unnamed stream');
+  const x = el('button', 'close', '×') as HTMLButtonElement;
+  x.type = 'button';
+  x.setAttribute('aria-label', 'Close and clear the trace');
+  x.onclick = close;
+  top.append(title, x);
+
+  const lead = el('p', 'lead');
+  const strong = el('strong', '', main.name);
+  strong.style.color = main.color;
+  lead.append(r.mixed ? 'Mixed water, mostly ' : 'Water from the ', strong);
+
+  const bar = el('div', 'bar');
+  bar.setAttribute('aria-hidden', 'true');
+  const list = el('ul', 'shares');
+  for (const { index, pct } of r.origins) {
+    const o = t.meta.origins[index];
+    const seg = el('i');
+    seg.style.cssText = `width:${pct}%;background:${o.color}`;
+    bar.append(seg);
+    if (list.childElementCount < 4) {
+      const li = el('li', '', `${num(pct)}% ${o.name}`);
+      li.style.color = o.color;
+      list.append(li);
+    }
+  }
+
+  const dl = el('dl');
+  const row = (k: string, v: string, note = '') => {
+    const dd = el('dd', '', v);
+    if (note) dd.append(el('small', '', note));
+    dl.append(el('dt', '', k), dd);
+  };
+  if (r.dam) {
+    row('Controlling dam', r.dam[0], damLine(r.dam));
+    if (r.nearDam) row('Nearest dam', r.nearDam[0], damLine(r.nearDam));
+    row('Regulated', `${r.controlled}% of drainage area is above major dams`);
+  } else row('Controlling dam', r.controlled > 0 ? `None (${r.controlled}% of drainage is above major dams)` : 'None upstream');
+  row('Flows to', r.destination);
+  if (up.rivers.length) row('Fed by', up.rivers.map((v) => v.name).join(', '));
+  row('Upstream', r.onNetwork ? `${num(up.km)} km of streams in California` : 'Isolated stream, not linked in NHDPlus');
+  row('Stream order', String(r.order));
+  if (r.areaKm2 !== null) row('Drainage area', `${num(r.areaKm2, r.areaKm2 < 10 ? 1 : 0)} km² (${num(r.areaKm2 / 2.58999, r.areaKm2 < 26 ? 1 : 0)} sq mi)`);
+  card.replaceChildren(top, lead, bar, list, dl);
+  card.hidden = false;
+  card.scrollTop = 0;
+}
+
+// ---------------------------------------------------------------- ui
+function buildPanel(t: TraceTable, map: MapLibre): void {
+  const { origins } = t.meta;
+  const legend = $('#legend');
+  const toggles = $('#toggles');
+  const pct = (v: number) => (v < 1 ? '<1' : num(v));
+  const refresh = () => {
+    legend.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.origin) === state.origin)));
+    const o = origins[state.origin >= 0 ? state.origin : 0];
+    const strong = $('#callout strong');
+    strong.textContent = `${pct(o.share)}% ${o.name.replace(' (out of state)', '')}`;
+    strong.style.color = o.color;
+    $('#callout span').textContent = 'of river length drawn';
+    $('#drawer-label').textContent = state.origin >= 0 ? `Showing ${o.name}` : 'Origins and layers';
+    applyFilters(map);
+  };
+  const add = (index: number, name: string, color: string, share: string) => {
+    const b = el('button', 'origin') as HTMLButtonElement;
+    b.type = 'button';
+    b.dataset.origin = String(index);
+    b.style.color = color;
+    b.append(el('span', '', name), el('em', '', share));
+    b.onclick = () => { state.origin = state.origin === index ? -1 : index; refresh(); };
+    legend.append(b);
+  };
+  add(-1, 'All origins', '#f3f6fa', '');
+  for (const i of ORIGIN_ORDER) add(i, origins[i].name, origins[i].color, `${pct(origins[i].share)}%`);
+
+  const layers: [keyof typeof state & ('dams' | 'canals' | 'lakes' | 'relief'), string][] = [
+    ['dams', 'Dam-regulated only'], ['canals', 'Canals & Aqueducts'], ['lakes', 'Reservoirs'], ['relief', 'Hillshade']];
+  for (const [key, name] of layers) {
+    const b = el('button', 'toggle', name) as HTMLButtonElement;
+    b.type = 'button';
+    b.dataset.layer = key;
+    b.setAttribute('aria-pressed', String(state[key]));
+    b.onclick = () => { state[key] = !state[key]; b.setAttribute('aria-pressed', String(state[key])); refresh(); };
+    toggles.append(b);
+  }
+  const ranked = [...origins].sort((a, b) => b.share - a.share).filter((o) => o.share >= 1);
+  $('#stat').textContent = `By length: ${ranked.map((o) => `${num(o.share)}% ${o.name}`).join(' · ')}. ${num(t.meta.km)} km drawn, ${num((100 * t.meta.regulatedKm) / t.meta.km, 1)}% of it dam-regulated.`;
+  const drawer = $<HTMLButtonElement>('#drawer');
+  drawer.onclick = () => drawer.setAttribute('aria-expanded', String($('#panel').classList.toggle('open')));
+  refresh();
+}
+
+/** Pixel distance from a point to a line feature on screen. */
+function pixelDistance(map: MapLibre, p: { x: number; y: number }, geometry: Geometry): number {
+  const parts = geometry.type === 'LineString' ? [geometry.coordinates] : geometry.type === 'MultiLineString' ? geometry.coordinates : [];
+  let best = Infinity;
+  for (const part of parts) {
+    const pts = part.map((c: Position) => map.project([c[0], c[1]]));
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]];
+      const [dx, dy] = [b.x - a.x, b.y - a.y];
+      const u = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      best = Math.min(best, Math.hypot(p.x - a.x - u * dx, p.y - a.y - u * dy));
+    }
+  }
+  return best;
+}
+
+function fitView(): { bounds: [number, number, number, number]; padding: { top: number; bottom: number; left: number; right: number } } {
+  return { bounds: BOUNDS, padding: mobile.matches ? { top: 150, bottom: 84, left: 10, right: 10 } : { top: 28, bottom: 28, left: 330, right: 60 } };
+}
+
+async function start(): Promise<void> {
+  const t = await TraceTable.load(DATA);
+  const view = fitView();
+  const map = new MapLibre({
+    container: 'map', style: buildStyle(t), bounds: view.bounds, fitBoundsOptions: { padding: view.padding }, attributionControl: false,
+    minZoom: 4, maxZoom: 14, maxBounds: [-140, 24, -99, 50], dragRotate: false, pitchWithRotate: false, touchPitch: false, fadeDuration: 150,
+  });
+  map.touchZoomRotate.disableRotation();
+  map.addControl(new NavigationControl({ showCompass: false }), 'bottom-right');
+  map.on('error', (e) => console.error(e.error?.message ?? e));
+  await map.once('load');
+
+  const clear = () => { state.selected = null; $('#card').hidden = true; document.body.classList.remove('has-card'); showTrace(map, null, null); };
+  const select = (id: number) => {
+    const reach = t.reach(id);
+    const up = t.upstream(id);
+    state.selected = id;
+    showTrace(map, up, reach);
+    renderCard(t, reach, up, clear);
+    document.body.classList.add('has-card');
+  };
+  const pick = (e: MapMouseEvent): number | null => {
+    const r = mobile.matches ? 14 : 8;
+    const found = map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: ['hit'] });
+    let best: { id: number; score: number } | null = null;
+    for (const f of found) {
+      // Larger rivers win near-ties, so a stem is easy to hit among its tributaries.
+      const score = pixelDistance(map, e.point, f.geometry) - 1.5 * Number(f.properties.s);
+      if (!best || score < best.score) best = { id: Number(f.id) - 1, score };
+    }
+    return best?.id ?? null;
+  };
+  map.on('click', (e) => { const id = pick(e); if (id === null) clear(); else select(id); });
+  map.on('mouseenter', 'hit', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'hit', () => { map.getCanvas().style.cursor = ''; });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') clear(); });
+
+  buildPanel(t, map);
+  Object.assign(window, { riverMap: { map, table: t, state, select, clear } });   // used by scripts/verify.mjs
+  await map.once('idle');
+  $('#status').hidden = true;
+  document.body.dataset.ready = 'true';
+}
+
+start().catch((err: unknown) => {
+  console.error(err);
+  $('#status').textContent = 'The river data did not load. Check your connection and reload the page.';
+});

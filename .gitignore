@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+data/raw/
+data/work/
+tmp/
+claude-run.log
+PROMPT.txt
+.env*
+*.laz
+*.las
+*.gdb
+*.aprx
+.vscode/

@@ -1,0 +1,167 @@
+// End-to-end check of the built app. Desktop and mobile run in parallel, each in its own browser context.
+// Usage: npm run build && npm run verify
+import { chromium } from 'playwright';
+import { createServer } from 'node:net';
+import { spawn } from 'node:child_process';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+
+// Ask the OS for a free port: fixed ports collide with other projects' preview servers.
+const PORT = await new Promise((done) => { const s = createServer().listen(0, 'localhost', () => { const { port } = s.address(); s.close(() => done(port)); }); });
+const URL = `http://localhost:${PORT}/`;
+const OUT = 'tmp/shots';
+const AMERICAN = [-121.4247, 38.5676];         // near Sacramento State, below Folsom Dam
+mkdirSync(OUT, { recursive: true });
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
+for (let i = 0; ; i++) {
+  try { if ((await (await fetch(URL)).text()).includes("Where California's rivers come from")) break; } catch { /* not up yet */ }
+  if (i > 60) throw new Error('preview server did not start');
+  await new Promise((r) => setTimeout(r, 250));
+}
+const browser = await chromium.launch({ args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
+
+async function run(name, options) {
+  const checks = {};
+  const problems = [];
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+  page.on('pageerror', (e) => problems.push(`page: ${e.message}`));
+  let tileBytes = 0;
+  let tileOk = 0;
+  const hosts = new Set();
+  page.on('response', async (r) => {
+    if (r.url().startsWith('http')) hosts.add(new globalThis.URL(r.url()).host);
+    if (r.url().includes('.pmtiles') && r.status() === 206) { tileOk++; tileBytes += Number(r.headers()['content-length'] ?? 0); }
+  });
+  const mobile = Boolean(options.isMobile);
+  const shot = (file) => page.screenshot({ path: `${OUT}/${file}.png` });
+  // Filters are applied in the worker, so wait until two checks 150 ms apart both report a settled map.
+  const idle = () => page.evaluate(async () => {
+    const { map } = window.riverMap;
+    for (let calm = 0, i = 0; calm < 2 && i < 100; i++) {
+      await new Promise((r) => setTimeout(r, 150));
+      calm = map.loaded() && map.areTilesLoaded() && !map.isMoving() ? calm + 1 : 0;
+    }
+  });
+  const drawn = (layer) => page.evaluate((l) => {
+    const f = window.riverMap.map.queryRenderedFeatures({ layers: [l] });
+    return { n: f.length, origins: [...new Set(f.map((x) => x.properties.o))], reg: [...new Set(f.map((x) => x.properties.r))] };
+  }, layer);
+  const drawer = async () => { if (mobile) { await page.click('#drawer'); await page.waitForTimeout(150); } };
+
+  const began = Date.now();
+  await page.goto(URL);
+  await page.waitForSelector('body[data-ready="true"]', { state: 'attached', timeout: 25000 }).catch(async (e) => {
+    await shot(`${name}-failed`);
+    throw new Error(`${name} never became ready: ${problems.join(' | ') || 'no page errors'}; status "${await page.innerText('#status')}"`, { cause: e });
+  });
+  checks.loadMs = Date.now() - began;
+  const all = await drawn('rivers');
+  checks.pmtilesLoaded = tileOk > 0 && all.n > 10000;
+  checks.initialTileBytes = tileBytes;
+  checks.initialFeatures = all.n;
+  await shot(`${name}-state`);
+
+  await drawer();
+  if (mobile) await shot(`${name}-drawer`);
+  await page.click('.origin[data-origin="0"]');
+  await idle();
+  const sierra = await drawn('rivers');
+  checks.originFilter = sierra.n > 1000 && sierra.origins.length === 1 && sierra.origins[0] === 0;
+  await page.click('.origin[data-origin="-1"]');
+  await page.click('.toggle[data-layer="dams"]');
+  await idle();
+  const reg = await drawn('rivers');
+  checks.regulatedFeatures = { n: reg.n, r: reg.reg };
+  checks.damFilter = reg.n > 500 && reg.n < all.n / 4 && reg.reg.length === 1 && reg.reg[0] === 1;
+  if (mobile) await drawer();
+  await shot(`${name}-dams`);
+  await drawer();
+  await page.click('.toggle[data-layer="dams"]');
+  for (const [key, layer] of [['canals', 'aqueducts'], ['lakes', 'lakes']]) {
+    await page.click(`.toggle[data-layer="${key}"]`);
+    const off = await page.evaluate((l) => window.riverMap.map.getLayoutProperty(l, 'visibility'), layer);
+    await page.click(`.toggle[data-layer="${key}"]`);
+    checks[`${key}Toggle`] = off === 'none';
+  }
+  await page.click('.toggle[data-layer="relief"]');
+  await page.waitForFunction(() => window.riverMap.map.getLayer('relief'));
+  await idle();
+  await shot(`${name}-relief`);
+  await page.click('.toggle[data-layer="relief"]');
+  checks.smallTargets = await page.evaluate((min) => [...document.querySelectorAll('button')].filter((b) => {
+    const r = b.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && (r.width < min || r.height < min);
+  }).map((b) => b.textContent), mobile ? 40 : 24);
+  await drawer();
+
+  await page.evaluate(() => window.riverMap.map.jumpTo({ center: [-120.9, 38.35], zoom: 7.7 }));
+  await idle();
+  await shot(`${name}-sierra`);
+  await page.evaluate((m) => window.riverMap.map.jumpTo(m ? { center: [-118.3, 35.2], zoom: 5.35 } : { center: [-118.6, 35], zoom: 6.3 }), mobile);
+  await idle();
+  checks.aqueductLabelsOnScreen = await page.evaluate(() => [...new Set(window.riverMap.map.queryRenderedFeatures({ layers: ['aqueduct-labels'] }).map((f) => f.properties.name))]);
+  await shot(`${name}-south`);
+
+  // A real tap on the canvas, at the screen position of the lower American River.
+  await page.evaluate(({ c: [lng, lat], m }) => window.riverMap.map.jumpTo(m ? { center: [lng + 0.28, lat - 0.2], zoom: 8.2 } : { center: [lng + 0.5, lat + 0.18], zoom: 8.6 }), { c: AMERICAN, m: mobile });
+  await idle();
+  const at = await page.evaluate((c) => window.riverMap.map.project(c), AMERICAN);
+  if (mobile) await page.touchscreen.tap(at.x, at.y); else await page.mouse.click(at.x, at.y);
+  await page.waitForSelector('#card:not([hidden])', { timeout: 5000 });
+  await idle();
+  const text = await page.innerText('#card');
+  checks.card = text.replace(/\s+/g, ' ');
+  checks.americanCard = ['American River', 'Folsom Dam', 'Sierra Nevada', 'SF Bay via the Delta'].every((s) => text.includes(s));
+  const trace = await page.evaluate(() => {
+    const { map, table, state } = window.riverMap;
+    const t0 = performance.now();
+    const up = table.upstream(state.selected);
+    return { ms: +(performance.now() - t0).toFixed(1), reaches: up.reaches, km: Math.round(up.km), ranges: up.ranges.length, shown: map.queryRenderedFeatures({ layers: ['trace'] }).length };
+  });
+  checks.trace = trace;
+  checks.traceHighlights = trace.shown > 200 && trace.reaches > 500;
+  await shot(`${name}-trace`);
+  // Worst case: the whole Delta watershed from Suisun Bay.
+  checks.widestTraceMs = await page.evaluate(() => {
+    const { table } = window.riverMap;
+    let best = 0; let id = 0;
+    for (let i = 0; i < table.meta.count; i++) { const s = table.reach(i).areaKm2 ?? 0; if (s > best && table.reach(i).destination.startsWith('SF')) { best = s; id = i; } }
+    const t0 = performance.now(); table.upstream(id); return +(performance.now() - t0).toFixed(1);
+  });
+  if (mobile) await page.tap('#card .close'); else await page.keyboard.press('Escape');
+  checks.closes = await page.evaluate(() => document.querySelector('#card').hidden && window.riverMap.state.selected === null);
+  checks.noOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  checks.hosts = [...hosts];
+  checks.errors = problems;
+  await context.close();
+  return checks;
+}
+
+let failed = false;
+try {
+  const [desktop, mobile] = await Promise.all([
+    run('desktop', { viewport: { width: 1440, height: 900 } }),
+    run('mobile', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }),
+  ]);
+  const report = { desktop, mobile };
+  writeFileSync('tmp/verify.json', JSON.stringify(report, null, 1));
+  console.log(JSON.stringify(report, null, 1));
+  for (const [name, c] of Object.entries(report)) {
+    const bad = Object.entries(c).filter(([k, v]) => v === false || (['errors', 'smallTargets'].includes(k) && v.length)).map(([k]) => k);
+    if (c.aqueductLabelsOnScreen.length !== 4) bad.push('aqueductLabelsOnScreen');
+    if (c.hosts.length !== 1) bad.push('externalHosts');
+    console.log(`${bad.length ? 'FAIL' : 'PASS'} ${name} ${bad.join(', ')}`);
+    failed ||= bad.length > 0;
+  }
+  if (!failed) {
+    ['desktop-state', 'desktop-sierra', 'desktop-trace'].forEach((f, i) => copyFileSync(`${OUT}/${f}.png`, path.join(homedir(), `ca-river-origins-frame-${i + 1}.png`)));
+    console.log('copied 3 screenshots to the home folder');
+  }
+} finally {
+  await browser.close();
+  server.kill();
+}
+process.exit(failed ? 1 : 0);

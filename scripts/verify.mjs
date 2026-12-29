@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { creditFit, flightSpeed, tourAutoplay, tourControls, tourLinks, tourStops } from './verify-tour.mjs';
 
 // Ask the OS for a free port: fixed ports collide with other projects' preview servers.
 const PORT = await new Promise((done) => { const s = createServer().listen(0, 'localhost', () => { const { port } = s.address(); s.close(() => done(port)); }); });
@@ -159,17 +160,30 @@ async function run(name, options) {
 
 let failed = false;
 try {
-  const [desktop, mobile] = await Promise.all([
+  const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
+  // Two batches, so that the GPU is not shared by too many maps at once.
+  const [desktop, mobile, autoplayDesktop, autoplayMobile] = await Promise.all([
     run('desktop', { viewport: { width: 1440, height: 900 } }),
     run('mobile', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }),
+    tourAutoplay(browser, URL, { viewport: { width: 1440, height: 900 } }),
+    tourAutoplay(browser, URL, PHONE),
   ]);
-  const report = { desktop, mobile };
+  const names = ['tourMobile', 'tourSmallPhone', 'tourDesktop', 'tourLaptop', 'tourTablet', 'controlsDesktop', 'controlsMobile', 'links', 'credits'];
+  const second = await Promise.all([
+    tourStops(browser, URL, 'tour-mobile', { width: 390, height: 844 }, true),
+    tourStops(browser, URL, 'tour-small', { width: 360, height: 640 }, true),
+    tourStops(browser, URL, 'tour-desktop', { width: 1440, height: 900 }, false),
+    tourStops(browser, URL, 'tour-laptop', { width: 1366, height: 768 }, false),
+    tourStops(browser, URL, 'tour-tablet', { width: 1024, height: 768 }, false),
+    tourControls(browser, URL, false), tourControls(browser, URL, true), tourLinks(browser, URL), creditFit(browser, URL),
+  ]);
+  const report = { desktop, mobile, autoplayDesktop, autoplayMobile, ...Object.fromEntries(names.map((n, i) => [n, second[i]])), flight: await flightSpeed(browser, URL) };
   writeFileSync('tmp/verify.json', JSON.stringify(report, null, 1));
   console.log(JSON.stringify(report, null, 1));
   for (const [name, c] of Object.entries(report)) {
     const bad = Object.entries(c).filter(([k, v]) => v === false || (['errors', 'smallTargets'].includes(k) && v.length)).map(([k]) => k);
-    if (c.aqueductLabelsOnScreen.length !== 4) bad.push('aqueductLabelsOnScreen');
-    if (c.hosts.length !== 1) bad.push('externalHosts');
+    if (c.aqueductLabelsOnScreen && c.aqueductLabelsOnScreen.length !== 4) bad.push('aqueductLabelsOnScreen');
+    if (c.hosts && c.hosts.length !== 1) bad.push('externalHosts');
     console.log(`${bad.length ? 'FAIL' : 'PASS'} ${name} ${bad.join(', ')}`);
     failed ||= bad.length > 0;
   }

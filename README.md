@@ -6,13 +6,24 @@ An interactive map and a 13-second vertical film of every NHDPlus V2.1 stream in
 
 These are shares of stream *length*, not water volume. Many desert washes are dry most of the year.
 
+## Guided tour
+
+**Tour** plays ten stops and a statewide ending: Shasta Lake, Feather, American, the Delta, Tuolumne, Kern, Owens and the LA Aqueduct, California Aqueduct, Colorado and the All-American Canal, Russian River.
+
+- Keys: left and right arrows change the stop, space pauses and plays, Escape exits. Dragging or zooming the map pauses.
+- Links: `?tour=1` starts at stop 1, `?tour=1&stop=3` at stop 3. Any other stop value starts at stop 1.
+- Stops are NHDPlus COMIDs in `TOUR` in `pipeline/common.py`. `validate.py` checks each one's river name and controlling dam; `export.py` writes them to `meta.json` with exact origin shares and an outline for the camera. Wording and camera angles are in `src/tour.ts`; every percentage, dam, destination and length in a caption is filled in from the data.
+- Shares are of upstream drainage area, not water volume. Lengths count streams inside California only.
+- Canals are never part of a trace. Stops 7 to 9 light an aqueduct as a dashed white line, and the caption says so.
+
 ## Run
 
 ```bash
 npm install
 npm run dev        # development
 npm run build      # type check and production build in dist/
-npm run verify     # Playwright checks, desktop and mobile in parallel
+npm run verify     # Playwright checks: map, tour, controls, overlap, credits (about 80 s)
+node scripts/record-tour.mjs tmp/tour.mp4   # 1080x1920 video of the tour, needs ffmpeg
 ```
 
 The processed data is in `public/data/`, so the app runs without the pipeline. It makes no requests to other hosts.

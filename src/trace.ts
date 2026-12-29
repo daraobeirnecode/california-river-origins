@@ -2,12 +2,15 @@
 
 export interface Origin { key: string; name: string; color: string; share: number }
 export type Dam = [name: string, reservoir: string | null, heightFt: number | null, storageAf: number | null, year: number | null, lon: number, lat: number, state: string];
+/** `mix` is the exact share of drainage area per origin, in percent; for two reaches it is their combined area. `outline` is the convex hull of everything the stop lights up, for the camera. */
+export interface TourStop { key: string; reaches: number[]; aqueduct: string | null; mix: number[]; outline: [number, number][] }
 export interface Meta {
   count: number; km: number; regulatedKm: number;
   columns: [string, string][];
   origins: Origin[]; originOrder: number[]; destinations: string[]; names: string[]; dams: Dam[];
   /** [side-channel id, first upstream id, end of upstream range] */
   links: [number, number, number][];
+  tour: TourStop[]; outline: [number, number][];
 }
 export type Range = [start: number, end: number];
 
@@ -70,15 +73,29 @@ export class TraceTable {
     };
   }
 
+  /** Trace id of an NHDPlus COMID. */
+  find(comid: number): number {
+    const id = this.col.comid.indexOf(comid);
+    if (id < 0) throw new Error(`COMID ${comid} is not in trace.bin`);
+    return id;
+  }
+
+  /** Controlling dams named on any reach in the ranges, largest storage first. */
+  damsIn(ranges: Range[]): Dam[] {
+    const ids = new Set<number>();
+    for (const [a, b] of ranges) for (let i = a; i < b; i++) if (this.col.dam[i] >= 0) ids.add(this.col.dam[i]);
+    return [...ids].map((i) => this.meta.dams[i]).sort((a, b) => (b[3] ?? 0) - (a[3] ?? 0));
+  }
+
   /**
-   * Everything upstream of a reach. The main-path tree is one contiguous id
+   * Everything upstream of one or more reaches. The main-path tree is one contiguous id
    * range; side channels inside it pull in the range that feeds them.
    */
-  upstream(id: number): Upstream {
+  upstream(...ids: number[]): Upstream {
     const { col, meta } = this;
     const { links } = meta;
     const ranges: Range[] = [];
-    const queue: Range[] = [[id, id + col.size[id]]];
+    const queue: Range[] = ids.map((id) => [id, id + col.size[id]]);
     const inside = (a: number, b: number) => ranges.some(([s, e]) => a >= s && b <= e);
     while (queue.length) {
       const [a, b] = queue.pop()!;
@@ -107,7 +124,7 @@ export class TraceTable {
         if (n && col.area[i] > (best.get(n) ?? 0)) best.set(n, col.area[i]);
       }
     }
-    best.delete(col.name[id]);
+    for (const id of ids) best.delete(col.name[id]);
     const rivers = [...best].sort((p, q) => q[1] - p[1]).slice(0, 5).map(([n, areaKm2]) => ({ name: meta.names[n - 1], areaKm2 }));
     return { ranges: merged, reaches, km, rivers };
   }

@@ -92,7 +92,7 @@ A reach is regulated when dams control at least 50% of its area: 6,445 reaches, 
 | Salton Sea | 11,491 |
 | Colorado River / Gulf | 7,918 |
 
-**Hand corrections.** The lower American River is unnamed in V2.1 and is named by `LevelPathI`. Lake Oroville's polygon is unnamed and is named by COMID. Diamond Valley Lake is not in the NHD snapshot, so it has a label but no polygon.
+**Hand corrections.** The lower American River is unnamed in V2.1 and is named by `LevelPathI`. The polygons of Lake Oroville and the main body of Shasta Lake are unnamed and are named by COMID. (Before, the Shasta Lake label sat on a 2 km² piece below the dam.) Diamond Valley Lake is not in the NHD snapshot, so it has a label but no polygon.
 
 **Key aqueducts** (merged from GNIS names): California Aqueduct 651 km, Los Angeles Aqueduct 522 km (first and second), Delta-Mendota Canal 186 km, All-American Canal 128 km.
 
@@ -120,7 +120,7 @@ Origin assertions: Sierra Nevada plus foothills must supply at least 95% of the 
 
 Each test must hold on every reach of the case, except the Russian River's origin. EPA puts its headwaters above Ukiah in Level III 78, so 20% of the river by length is Klamath-dominant. The first version of the test demanded every reach and failed. The test now requires Coast Range at the mouth, over more than half the length, and on every reach carrying at least half the final drainage area.
 
-Seven structural checks also pass: 12 major dams snapped, shares sum to 1, no missing origin or destination, every regulated reach names a dam, the Feather River below Oroville names Oroville Dam, trace ids contiguous, no foothill source inside the coastal basins (HUC 1801, 1805, 1806, 1807).
+Eight structural checks also pass: 12 major dams snapped, shares sum to 1, no missing origin or destination, every regulated reach names a dam, the Feather River below Oroville names Oroville Dam, trace ids contiguous, tour reaches have the expected river and dam, no foothill source inside the coastal basins (HUC 1801, 1805, 1806, 1807).
 
 ## Stat line by length
 
@@ -160,12 +160,48 @@ Desktop 1440x900 and mobile emulation 390x844, both pass:
 - the Sierra foothills filter draws only that region (10,256 features on desktop), and the legend lists every region without clipped text
 - origin filter, dam filter, canal and reservoir toggles work; hillshade loads
 - a real click or tap on the American River highlights 2,719 reaches (4,287 km) and shows Folsom Dam, Sierra Nevada, Sierra foothills and SF Bay via the Delta, with no Coast Range
+- the tour plays all ten stops and the ending by itself, desktop and mobile; buttons, keys, deep links and exit work
+- at all ten stops, on 390x844, 360x640, 1440x900, 1366x768 and 1024x768, 0% of the lit line length lies under the interface, and the card stays at least 26 px away
+- the credits fit without scrolling at 1366x768, 1024x768, 1280x720, 1440x900 and 1920x1080
 - all four aqueduct labels render; all visible buttons on mobile are at least 40 px
 - ready in about 2 s from a local server on this machine's GPU; not tested on a physical phone
 
+## Guided tour
+
+| Stop | COMID | Origin by drainage area | Controlling dam | km upstream in California |
+|---|---|---|---|---|
+| Shasta Lake (Sacramento River at Shasta Dam) | 2782699 | Cascades & Modoc 78%, Klamath 22% | Shasta Dam | 7,615 |
+| Feather River | 7968453 | Sierra Nevada 77%, Cascades & Modoc 17%, foothills 3%, Great Basin 3% | Oroville Dam | 6,914 |
+| American River | 15025029 | Sierra Nevada 86%, foothills 14% | Folsom Dam | 4,161 |
+| Delta (Sacramento + San Joaquin) | 15048261, 1889636 | Sierra Nevada 34%, Central Valley 20%, Cascades & Modoc 18%, foothills 15% | Shasta Dam; Don Pedro Main | 62,661 |
+| Tuolumne River | 17078813 | Sierra Nevada 86%, foothills 14% | Don Pedro Main | 3,128 |
+| Kern River | 17170112 | Sierra Nevada 82%, foothills 13%, Central Valley 5% | Isabella Dam | 4,176 |
+| Owens River | 20267099 | Great Basin 57%, Sierra Nevada 43% | Long Valley | 1,510 |
+| California Aqueduct | canal | none | none | 651 mapped |
+| Colorado River at Imperial Dam | 10005034 | Upper Colorado 86%, deserts 11%, Great Basin 3% | Hoover Dam | 4,206 |
+| Russian River | 8272933 | Coast Range 90%, Klamath 10% | none (17% of area above tributary dams) | 2,925 |
+
+Where the data differs from the usual story:
+
+- The Pit and McCloud alone are controlled by Pit No. 3 and McCloud dams, not Shasta, which lies downstream. The stop therefore traces the Sacramento at Shasta Dam and also lights the upper Sacramento.
+- The Owens basin is mostly Great Basin by area, not Sierra Nevada. That says nothing about where most of its water comes from.
+- The Russian River counts as undammed at its mouth, but one of its 146 reaches (COMID 8268283, just below the East Fork) is 50.2% controlled by Coyote Valley Dam and counts as regulated.
+
+Trace cards read half-percent steps from `trace.bin`; the tour reads exact shares, so the two can differ by one point.
+
+**Palette.** Sierra foothills changed from `#3d86ff` to `#22a6a6`. Color distance (OKLab x 100, Machado 2009 at full strength; 8 or more is easy to separate):
+
+| Foothills against | Normal, before / now | Red-blind, before / now | Green-blind, before / now |
+|---|---|---|---|
+| Sierra Nevada | 16.6 / 14.4 | 17.2 / 14.1 | 17.3 / 13.7 |
+| Cascades & Modoc | 14.3 / 24.2 | 1.4 / 16.0 | 7.9 / 13.1 |
+| Great Basin | 12.8 / 17.1 | 10.7 / 12.6 | 13.7 / 12.6 |
+
+Its closest color overall is now Southern California for green-blind viewers (8.3); the two never touch on the map. Still close, and unchanged: Sierra Nevada and Great Basin (3.6 green-blind), Klamath and deserts (3.3), Cascades and Great Basin (5.8), Coast Range and Upper Colorado (4.2).
+
 ## Film
 
-`ca-river-origins.mp4`: H.264, 1080x1920, 30 fps, 390 frames, 13.0 s, yuv420p, faststart, no audio, 20.5 MB.
+`ca-river-origins.mp4`: H.264, 1080x1920, 30 fps, 390 frames, 13.0 s, yuv420p, faststart, no audio, 20.7 MB.
 
 ## Visual notes against Milan's video
 
@@ -173,7 +209,7 @@ Desktop 1440x900 and mobile emulation 390x844, both pass:
 - Different: ten regions instead of four, so the picture is busier and the legend needs two columns.
 - Different: Milan holds one view. The push-in crops the state, so the top of the map fades behind the type.
 - The Sacramento stem is violet because Cascades & Modoc leads Sierra Nevada by 29% to 28% at its mouth. Sierra Nevada and foothills together supply 40%, but color follows the single largest region. The card calls it mixed; the line color alone does not.
-- Sierra foothills blue is close to Sierra Nevada blue on purpose. They separate well in close views; at state zoom on a phone the foothills read as a darker edge of the Sierra. For people with red-weak vision the foothills and Cascades & Modoc colors look nearly the same; use the filter or the card to tell them apart.
+- Sierra foothills are teal, a darker neighbor of the Sierra Nevada blue. In red-blind and green-blind simulation they turn grey while the Sierra, Cascades and Great Basin stay blue.
 - The film's closing line lists the four largest regions, so Sierra foothills (6%) appears in the legend and on the map but not there.
 - A few valley streams look broken where their water passes through unnamed canals.
 - On a phone at state zoom, only two of the four aqueduct labels fit. The others appear one zoom step in.

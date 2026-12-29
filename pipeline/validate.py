@@ -8,7 +8,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-from common import DESTINATIONS, ORIGIN_KEYS, ORIGIN_NAMES, WORK, setup_logging
+from common import DESTINATIONS, ORIGIN_KEYS, ORIGIN_NAMES, TOUR, WORK, setup_logging
 
 LOG = logging.getLogger("validate")
 
@@ -103,6 +103,9 @@ def main() -> None:
         "every regulated reach names a dam": bool((n.dam[n.regulated] >= 0).all()),
         "Feather River below Oroville names Oroville Dam": bool((below(river("Feather River", "1802"), "Oroville Dam").dam_name == "Oroville Dam").all()),
         "no foothill source inside coastal basins": bool((local.loc_foothills[local.REACHCODE.str[:4].isin(["1801", "1805", "1806", "1807"])] == 0).all()),
+        "tour reaches have the expected river and dam": all(
+            len(r := n[n.COMID == comid]) == 1 and r["name"].iloc[0] == name and (r.dam_name.iloc[0] if isinstance(r.dam_name.iloc[0], str) else None) == dam
+            for stop in TOUR for comid, name, dam in stop["reaches"]),
         "trace ids are contiguous": bool((np.sort(n.id.values) == np.arange(len(n))).all()),
     }
     for r in rows:

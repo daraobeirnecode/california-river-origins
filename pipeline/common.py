@@ -23,7 +23,7 @@ ALBERS = "EPSG:5070"
 # "6E" and "6W" are the two sides of Level III ecoregion 6, cut by split_foothills().
 ORIGINS: list[dict[str, object]] = [
     {"key": "sierra", "name": "Sierra Nevada", "color": "#4cc3ff", "l3": ["5"]},
-    {"key": "foothills", "name": "Sierra foothills", "color": "#3d86ff", "l3": ["6E"]},
+    {"key": "foothills", "name": "Sierra foothills", "color": "#22a6a6", "l3": ["6E"]},
     {"key": "cascades", "name": "Cascades & Modoc", "color": "#b07cff", "l3": ["4", "9"]},
     {"key": "klamath", "name": "Klamath Mountains", "color": "#2fe39b", "l3": ["78"]},
     {"key": "coast", "name": "Coast Range", "color": "#ff7a45", "l3": ["1", "6W"]},
@@ -50,7 +50,22 @@ DESTINATIONS = [
 ]
 
 # Waterbodies that NHDPlus V2.1 leaves unnamed, by COMID.
-LAKE_NAMES = {12076080: "Lake Oroville"}
+LAKE_NAMES = {12076080: "Lake Oroville", 120054083: "Shasta Lake", 120054084: "Shasta Lake", 120054085: "Shasta Lake"}
+
+# Guided tour, in order. A stop lights up everything upstream of its reaches: (COMID, expected river
+# name, expected controlling dam). validate.py checks both. "aqueduct" is a key aqueduct lit up as well.
+TOUR: list[dict[str, object]] = [
+    {"key": "shasta", "reaches": [(2782699, "Sacramento River", "Shasta Dam")]},
+    {"key": "feather", "reaches": [(7968453, "Feather River", "Oroville Dam")]},
+    {"key": "american", "reaches": [(15025029, "American River", "Folsom Dam")]},
+    {"key": "delta", "reaches": [(15048261, "Sacramento River", "Shasta Dam"), (1889636, "San Joaquin River", "Don Pedro Main")]},
+    {"key": "tuolumne", "reaches": [(17078813, "Tuolumne River", "Don Pedro Main")]},
+    {"key": "kern", "reaches": [(17170112, "Kern River", "Isabella Dam")]},
+    {"key": "owens", "reaches": [(20267099, "Owens River", "Long Valley")], "aqueduct": "Los Angeles Aqueduct"},
+    {"key": "aqueduct", "reaches": [], "aqueduct": "California Aqueduct"},
+    {"key": "colorado", "reaches": [(10005034, "Colorado River", "Hoover Dam")], "aqueduct": "All-American Canal"},
+    {"key": "russian", "reaches": [(8272933, "Russian River", None)]},
+]
 
 CANAL_TYPES = ("CanalDitch", "Pipeline")
 

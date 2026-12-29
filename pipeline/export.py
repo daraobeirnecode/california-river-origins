@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 import shapely
 
-from common import ALBERS, CANAL_TYPES, DESTINATIONS, ORIGIN_KEYS, ORIGIN_ORDER, ORIGINS, PUBLIC, WORK, find, read_lakes, setup_logging
+from common import ALBERS, CANAL_TYPES, DESTINATIONS, ORIGIN_KEYS, ORIGIN_ORDER, ORIGINS, PUBLIC, TOUR, WORK, find, read_lakes, setup_logging
 
 LOG = logging.getLogger("export")
 TIPPECANOE = "$HOME/ca-rivers-tools/mm/envs/tip/bin/tippecanoe"
@@ -60,6 +60,25 @@ def write_geojsonl(path: Path, lon_lat: np.ndarray, props: list[dict[str, object
 def to_ll(geom: np.ndarray | gpd.GeoSeries) -> np.ndarray:
     """Albers metres to lon/lat rounded to ~1 m."""
     return shapely.set_precision(gpd.GeoSeries(geom, crs=ALBERS).to_crs(4326).values, 1e-5, mode="pointwise")
+
+
+def upstream_ids(start: int, size: np.ndarray, links: np.ndarray) -> np.ndarray:
+    """Every trace id upstream of a reach. Mirrors TraceTable.upstream() in src/trace.ts."""
+    seen = np.zeros(len(size), bool)
+    queue = [(start, start + int(size[start]))]
+    while queue:
+        a, b = queue.pop()
+        if seen[a:b].all():
+            continue
+        seen[a:b] = True
+        queue += [(int(p), int(q)) for _, p, q in links[(links[:, 0] >= a) & (links[:, 0] < b)]]
+    return np.flatnonzero(seen)
+
+
+def outline(geom: np.ndarray) -> list[list[float]]:
+    """Convex hull of lon/lat geometries, used by the app to fit the camera."""
+    hull = shapely.convex_hull(shapely.multipoints(shapely.get_coordinates(geom))).simplify(0.01)
+    return np.round(shapely.get_coordinates(hull)[:-1], 3).tolist()
 
 
 def lakes_layer(ca: shapely.Geometry) -> tuple[gpd.GeoDataFrame, list[dict[str, object]]]:
@@ -160,17 +179,17 @@ def main() -> None:
         "destinations": DESTINATIONS, "regulatedKm": round(float(d.km[d.regulated].sum())),
         "names": names, "dams": dams_out, "links": np.load(WORK / "links.npy").tolist(),
     }
-    (PUBLIC / "meta.json").write_text(json.dumps(meta, separators=(",", ":"), ensure_ascii=False), encoding="utf8")
-
     # --- overlay
     shore = gpd.read_file(find("cb_state", "cb_2024_us_state_500k.shp"))
     shore = shore[shore.STUSPS == "CA"].to_crs(ALBERS).geometry.simplify(250).iloc[0]
     features.insert(0, {"type": "Feature", "properties": {"kind": "ca"}, "geometry": json.loads(shapely.to_geojson(to_ll([shore])[0]))})
     in_ca = n[n.in_ca & n.name.notna()]
+    aqueducts: dict[str, shapely.Geometry] = {}
     for match, label in AQUEDUCTS.items():
         hit = in_ca[in_ca.name.str.contains(match, regex=False)]
         merged = shapely.line_merge(shapely.union_all(lines.geometry.loc[hit.COMID].values)).simplify(60)
         LOG.info("%s: %d segments, %.0f km", label, len(hit), merged.length / 1000)
+        aqueducts[label] = to_ll([merged])[0]
         features.append({"type": "Feature", "properties": {"kind": "aqueduct", "name": label, "km": round(merged.length / 1000)},
                          "geometry": json.loads(shapely.to_geojson(to_ll([merged])[0]))})
         spots = gpd.GeoSeries([shapely.Point(x, y) for x, y, _ in AQUEDUCT_LABELS[label]], crs=4326).to_crs(ALBERS)
@@ -179,6 +198,20 @@ def main() -> None:
             features.append({"type": "Feature", "properties": {"kind": "aqueduct-label", "name": label, "z": z,
                                                                "anchor": "top-right" if label.startswith("All-") else "left"},
                              "geometry": json.loads(shapely.to_geojson(to_ll([at])[0]))})
+    # --- guided tour: which reaches and aqueduct to light up, and their outline for the camera
+    row = {int(c): i for i, c in enumerate(d.COMID)}
+    links = np.load(WORK / "links.npy")
+    tour = []
+    for stop in TOUR:
+        # Exact shares: trace.bin rounds to half a percent, which can shift a whole-number caption by one.
+        r = d.iloc[[row[c] for c, _, _ in stop["reaches"]]]
+        mix = [round(float((r[f"pct_{k}"] * r.area_km2).sum() / r.area_km2.sum() * 100), 2) for k in ORIGIN_KEYS] if len(r) else []
+        ids = [upstream_ids(row[c], d["size"].values, links) for c, _, _ in stop["reaches"]]
+        lit = [geom[i] for i in ids] + ([np.array([aqueducts[stop["aqueduct"]]])] if "aqueduct" in stop else [])
+        tour.append({"key": stop["key"], "reaches": [c for c, _, _ in stop["reaches"]], "aqueduct": stop.get("aqueduct"), "mix": mix, "outline": outline(np.concatenate(lit))})
+    meta["tour"] = tour
+    meta["outline"] = outline(to_ll([shore]))
+    (PUBLIC / "meta.json").write_text(json.dumps(meta, separators=(",", ":"), ensure_ascii=False), encoding="utf8")
     (PUBLIC / "overlay.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":")))
     sizes = {p.name: p.stat().st_size for p in sorted(PUBLIC.iterdir())}
     (WORK / "payload.json").write_text(json.dumps(sizes, indent=1))

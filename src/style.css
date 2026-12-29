@@ -12,7 +12,7 @@ h1, h2, p, dl, dd, ul { margin: 0; padding: 0; }
 
 /* Dark edge behind the type: invisible over the empty canvas, keeps text readable once zoomed in. */
 body::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 400px; z-index: 1; pointer-events: none; background: linear-gradient(90deg, rgba(4, 6, 12, 0.94) 65%, rgba(4, 6, 12, 0)); }
-#head, #callout, #panel, #card, #status { z-index: 2; }
+#head, #callout, #panel, #card, #status, #tour { z-index: 2; }
 #callout strong, #callout span { text-shadow: 0 0 6px #04060c, 0 0 14px #04060c, 0 0 22px #04060c; }
 
 #head { position: absolute; top: 26px; left: 30px; width: 300px; pointer-events: none; }
@@ -23,7 +23,7 @@ h1 { font-size: 34px; line-height: 1.06; letter-spacing: -0.02em; font-weight: 7
 #callout strong { display: block; font-size: 28px; letter-spacing: -0.01em; }
 #callout span { font-size: 13.5px; color: var(--muted); }
 
-#panel { position: absolute; top: 206px; left: 18px; width: 304px; max-height: calc(100% - 222px); overflow-y: auto; scrollbar-width: none; }
+#panel { position: absolute; top: 244px; left: 18px; width: 304px; max-height: calc(100% - 256px); overflow-y: auto; scrollbar-width: none; }
 #panel::-webkit-scrollbar { display: none; }
 #drawer { display: none; }
 .origin { display: flex; justify-content: space-between; align-items: center; width: 262px; min-height: 30px; padding: 0 12px; font-size: 15.5px; text-align: left; border-radius: 4px; }
@@ -31,9 +31,9 @@ h1 { font-size: 34px; line-height: 1.06; letter-spacing: -0.02em; font-weight: 7
 .origin:hover { background: rgba(255, 255, 255, 0.06); }
 .origin[aria-pressed='true'] { background: rgba(255, 255, 255, 0.11); font-weight: 600; }
 #legend:has(.origin[aria-pressed='true']:not([data-origin='-1'])) .origin[aria-pressed='false'] { opacity: 0.55; }
-#toggles { margin: 10px 0 0; }
-.toggle { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 12px; font-size: 14px; color: var(--muted); }
-.toggle::before { content: ''; width: 12px; height: 12px; border: 1.5px solid currentColor; border-radius: 50%; }
+#toggles { display: grid; grid-template-columns: auto auto; justify-content: start; margin: 8px 0 0; }
+.toggle { display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 6px 0 12px; font-size: 13px; white-space: nowrap; color: var(--muted); }
+.toggle::before { content: ''; flex: none; width: 12px; height: 12px; border: 1.5px solid currentColor; border-radius: 50%; }
 .toggle:hover, .toggle[aria-pressed='true'] { color: var(--text); }
 .toggle[aria-pressed='true']::before { background: var(--text); box-shadow: inset 0 0 0 2px var(--bg); }
 #stat { margin: 14px 12px 0; font-size: 12.5px; line-height: 1.5; color: #b9c3d2; width: 262px; }
@@ -58,9 +58,42 @@ dd small { display: block; color: var(--muted); font-size: 12.5px; }
 .maplibregl-ctrl-group button + button { border-top: 1px solid var(--line) !important; }
 .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(1); }
 
-@media (max-height: 780px) and (min-width: 761px) {
-  .origin, .toggle { min-height: 24px; font-size: 14px; }
-  #panel { top: 186px; max-height: calc(100% - 196px); }
+#tour-start { pointer-events: auto; display: flex; align-items: center; gap: 8px; height: 40px; margin-top: 12px; padding: 0 18px 0 14px; font-size: 15px; font-weight: 600; color: #04060c; background: #f3f6fa; border-radius: 20px; }
+#tour-start:hover { background: #fff; }
+#tour-start:focus-visible { outline-offset: 3px; border-radius: 20px; }
+.touring #tour-start, .touring #callout { display: none; }
+
+#tour { position: absolute; top: 28px; right: 24px; width: 340px; padding: 14px 16px 6px; overflow: hidden; background: #070a13; border: 1px solid var(--line); border-radius: 12px; }
+#tour h2 { padding: 0; font-size: 20px; }
+.tour-progress { position: absolute; inset: 0 0 auto; height: 3px; background: rgba(255, 255, 255, 0.08); }
+.tour-progress i { display: block; width: 0; height: 100%; background: #f3f6fa; }
+.tour-lead { margin-top: 3px; font-size: 13px; color: var(--muted); }
+#tour .bar { margin: 9px 0 8px; }
+#tour .bar:empty { display: none; }
+.tour-text { margin-top: 8px; font-size: 14.5px; line-height: 1.42; }
+.stat-item { white-space: nowrap; font-weight: 600; margin-right: 8px; }
+.tour-controls { display: flex; align-items: center; margin: 6px -10px 0; }
+.tour-controls button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 8px; }
+.tour-controls button:hover { background: rgba(255, 255, 255, 0.08); }
+.tour-controls button[aria-disabled='true'] { opacity: 0.3; cursor: default; }
+.tour-count { margin: 0 auto 0 10px; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1100px) { #tour { top: auto; bottom: 16px; left: 330px; right: 76px; width: auto; } }
+/* Laptop heights: 1366x768 and 1280x720 must show the whole panel, credits included. */
+@media (max-height: 860px) and (min-width: 761px) {
+  #head { top: 18px; }
+  h1 { font-size: 29px; }
+  .sub { margin-top: 6px; font-size: 13.5px; }
+  #tour-start { margin-top: 9px; }
+  .origin, .toggle { min-height: 24px; font-size: 13.5px; }
+  .toggle { font-size: 12.5px; }
+  #panel { top: 184px; max-height: calc(100% - 190px); }
+  #stat { margin-top: 9px; font-size: 12px; line-height: 1.4; }
+  #credits { margin-top: 7px; line-height: 1.35; }
+}
+/* Below that the panel has to scroll, so say so with a visible scrollbar. */
+@media (max-height: 700px) and (min-width: 761px) {
+  #panel { scrollbar-width: thin; scrollbar-color: #3a4454 transparent; }
 }
 @media (max-width: 760px) {
   body::before { inset: 0 0 auto; width: auto; height: 150px; background: linear-gradient(rgba(4, 6, 12, 0.94) 62%, rgba(4, 6, 12, 0)); }
@@ -70,19 +103,34 @@ dd small { display: block; color: var(--muted); font-size: 12.5px; }
   #callout { top: auto; bottom: 70px; right: auto; left: 16px; text-align: left; }
   #callout strong { font-size: 19px; }
   #callout span { font-size: 12px; }
-  #panel { top: auto; bottom: 0; left: 0; width: 100%; max-height: 72%; background: var(--panel); border-top: 1px solid var(--line); border-radius: 12px 12px 0 0; backdrop-filter: blur(10px); z-index: 3; }
+  #panel { top: auto; bottom: 0; left: 0; width: 100%; max-height: 46%; background: var(--panel); border-top: 1px solid var(--line); border-radius: 12px 12px 0 0; backdrop-filter: blur(10px); z-index: 3; }
   #drawer { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 54px; padding: 0 18px; font-size: 15px; font-weight: 600; background: #070a13; }
   #drawer i { width: 9px; height: 9px; margin-right: 4px; border: solid var(--muted); border-width: 2px 2px 0 0; transform: translateY(2px) rotate(-45deg); }
   #panel.open #drawer i { transform: translateY(-2px) rotate(135deg); }
-  #panel-body { display: none; padding: 0 6px 20px; }
+  #panel-body { display: none; padding: 0 6px 16px; }
   #panel.open #panel-body { display: block; }
-  .origin { width: 100%; min-height: 40px; font-size: 16px; }
-  #toggles { display: grid; grid-template-columns: 1fr 1fr; }
-  .toggle { min-height: 44px; }
+  #legend, #toggles { display: grid; grid-template-columns: 1fr 1fr; justify-content: stretch; }
+  #toggles { margin-top: 0; }
+  .origin { width: 100%; min-height: 40px; padding: 0 10px; gap: 6px; font-size: 13.5px; line-height: 1.15; }
+  .origin em { font-size: 12.5px; }
+  .origin:last-child { grid-column: 1 / -1; }   /* the longest name */
+  .toggle { min-height: 40px; padding: 0 10px; font-size: 13.5px; }
   #stat, #credits { width: auto; }
   #card { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 52%; border-radius: 12px 12px 0 0; border-width: 1px 0 0; z-index: 4; background: rgba(6, 9, 17, 0.96); }
   .close { width: 44px; height: 44px; }
   .maplibregl-ctrl-group { display: none; }
   .has-card #callout { display: none; }
   #status { bottom: 130px; }
+  #tour-start { position: absolute; top: 0; right: 0; height: 44px; margin: 0; border-radius: 22px; }
+  /* Tour: one-line title on top, card on the sheet, the map in between. */
+  .touring::before { height: 62px; }
+  .touring h1 { font-size: 17px; max-width: none; }
+  .touring .sub { display: none; }
+  #tour { top: auto; bottom: calc(var(--sheet, 54px) + 8px); left: 8px; right: 8px; width: auto; padding: 12px 14px 2px; z-index: 3; }
+  #tour h2 { font-size: 18px; }
+  .tour-lead { font-size: 12.5px; }
+  #tour .bar { margin: 7px 0 6px; }
+  .tour-text { margin-top: 6px; font-size: 13.5px; line-height: 1.38; }
+  .tour-controls { margin-top: 2px; }
+  .sheet-open .tour-body { display: none; }   /* with the sheet open, only the controls stay */
 }

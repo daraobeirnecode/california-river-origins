@@ -13,6 +13,7 @@
     <header id="head">
       <h1>Where California's rivers come from</h1>
       <p class="sub">Every stream, colored by where its water originates. Tap a river to trace it upstream.</p>
+      <button id="tour-start" type="button" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 4.500v15l12-7.500z" fill="currentColor"/></svg>Tour</button>
     </header>
     <div id="callout" aria-live="polite"><strong></strong><span></span></div>
     <section id="panel" aria-label="Legend and filters">
@@ -25,6 +26,7 @@
       </div>
     </section>
     <aside id="card" hidden aria-label="Selected river"></aside>
+    <section id="tour" hidden aria-label="Guided tour"></section>
     <div id="status" role="status">Loading rivers…</div>
     <script type="module" src="/src/main.ts"></script>
   </body>

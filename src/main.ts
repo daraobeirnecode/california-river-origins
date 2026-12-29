@@ -24,7 +24,6 @@ const el = (tag: string, cls = '', text = ''): HTMLElement => {
 const num = (v: number, digits = 0) => v.toLocaleString('en-US', { maximumFractionDigits: digits });
 
 const state = { origin: -1, dams: false, canals: true, lakes: true, relief: false, selected: null as number | null };
-const ORIGIN_ORDER = [3, 0, 2, 1, 4, 5, 6, 7, 8];
 
 // ---------------------------------------------------------------- style
 const byOrder = (values: number[]): ExpressionSpecification =>
@@ -188,7 +187,7 @@ function renderCard(t: TraceTable, r: Reach, up: Upstream, close: () => void): v
 
 // ---------------------------------------------------------------- ui
 function buildPanel(t: TraceTable, map: MapLibre): void {
-  const { origins } = t.meta;
+  const { origins, originOrder } = t.meta;
   const legend = $('#legend');
   const toggles = $('#toggles');
   const pct = (v: number) => (v < 1 ? '<1' : num(v));
@@ -212,7 +211,7 @@ function buildPanel(t: TraceTable, map: MapLibre): void {
     legend.append(b);
   };
   add(-1, 'All origins', '#f3f6fa', '');
-  for (const i of ORIGIN_ORDER) add(i, origins[i].name, origins[i].color, `${pct(origins[i].share)}%`);
+  for (const i of originOrder) add(i, origins[i].name, origins[i].color, `${pct(origins[i].share)}%`);
 
   const layers: [keyof typeof state & ('dams' | 'canals' | 'lakes' | 'relief'), string][] = [
     ['dams', 'Dam-regulated only'], ['canals', 'Canals & Aqueducts'], ['lakes', 'Reservoirs'], ['relief', 'Hillshade']];

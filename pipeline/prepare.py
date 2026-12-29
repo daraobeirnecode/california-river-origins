@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import shapely
 
-from common import ALBERS, CANAL_TYPES, ORIGIN_KEYS, ORIGINS, RAW, WORK, find, read_all, setup_logging
+from common import ALBERS, CANAL_TYPES, ORIGIN_KEYS, ORIGINS, RAW, WORK, find, read_all, read_ecoregions, setup_logging
 
 LOG = logging.getLogger("prepare")
 VAA = ["COMID", "STREAMORDE", "FROMNODE", "TONODE", "HYDROSEQ", "DNHYDROSEQ", "LEVELPATHI", "TERMINALPA",
@@ -21,15 +21,14 @@ VAA = ["COMID", "STREAMORDE", "FROMNODE", "TONODE", "HYDROSEQ", "DNHYDROSEQ", "L
 
 
 def tag_regions(lines: gpd.GeoDataFrame) -> np.ndarray:
-    """Return an (n, 9) matrix with the share of each line lying in each source region.
+    """Return an (n, regions) matrix with the share of each line lying in each source region.
 
     Every line is sampled at five evenly spaced points; each point takes the
-    Level III ecoregion that contains it. Codes not listed in ORIGINS are
+    Level III ecoregion that contains it (6 is split into 6E and 6W). Codes not listed in ORIGINS are
     out-of-state: Colorado basin for VPU 14/15, Great Basin otherwise.
     """
-    eco = gpd.read_file(find("eco_l3", "us_eco_l3.shp"))[["US_L3CODE", "geometry"]].to_crs(ALBERS)
+    eco = read_ecoregions()
     code_to_origin = {c: i for i, o in enumerate(ORIGINS) for c in o["l3"]}  # type: ignore[union-attr]
-    eco = eco.explode(index_parts=False, ignore_index=True)
     # Cut the few huge ecoregion polygons into 100 km squares: 10-50x faster lookups.
     x0, y0, x1, y1 = lines.total_bounds
     size = 100_000.0

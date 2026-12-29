@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 import shapely
 
-from common import ALBERS, CANAL_TYPES, DESTINATIONS, ORIGIN_KEYS, ORIGINS, PUBLIC, WORK, find, read_lakes, setup_logging
+from common import ALBERS, CANAL_TYPES, DESTINATIONS, ORIGIN_KEYS, ORIGIN_ORDER, ORIGINS, PUBLIC, WORK, find, read_lakes, setup_logging
 
 LOG = logging.getLogger("export")
 TIPPECANOE = "$HOME/ca-rivers-tools/mm/envs/tip/bin/tippecanoe"
@@ -156,6 +156,7 @@ def main() -> None:
     meta = {
         "count": len(d), "columns": [[k, a.dtype.str.lstrip("<|")] for k, a in cols], "km": round(float(d.km.sum())),
         "origins": [{"key": o["key"], "name": o["name"], "color": o["color"], "share": round(float(share.get(i, 0)), 2)} for i, o in enumerate(ORIGINS)],
+        "originOrder": ORIGIN_ORDER,
         "destinations": DESTINATIONS, "regulatedKm": round(float(d.km[d.regulated].sum())),
         "names": names, "dams": dams_out, "links": np.load(WORK / "links.npy").tolist(),
     }

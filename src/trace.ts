@@ -5,7 +5,7 @@ export type Dam = [name: string, reservoir: string | null, heightFt: number | nu
 export interface Meta {
   count: number; km: number; regulatedKm: number;
   columns: [string, string][];
-  origins: Origin[]; destinations: string[]; names: string[]; dams: Dam[];
+  origins: Origin[]; originOrder: number[]; destinations: string[]; names: string[]; dams: Dam[];
   /** [side-channel id, first upstream id, end of upstream range] */
   links: [number, number, number][];
 }

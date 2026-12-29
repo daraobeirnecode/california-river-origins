@@ -21,7 +21,7 @@ import shapely
 import skia
 from scipy.ndimage import gaussian_filter, zoom
 
-from common import CANAL_TYPES, ORIGINS, ROOT, WORK, find, read_lakes, setup_logging
+from common import CANAL_TYPES, ORIGIN_KEYS, ORIGIN_ORDER, ORIGINS, ROOT, WORK, find, read_lakes, setup_logging
 
 LOG = logging.getLogger("film")
 W, H, FPS, FRAMES = 1080, 1920, 30, 390
@@ -32,8 +32,7 @@ END0 = 10.4                             # final stat line fades in
 STATE_VIEW = (-119.45, 37.27, 1.0)      # lon, lat, zoom factor
 CLOSE_VIEW = (-120.75, 38.25, 2.45)
 MAP_CY = 1215.0                         # screen y of the camera centre
-ORIGIN_ORDER = [3, 0, 2, 1, 4, 5, 6, 7, 8]   # legend and draw-in order
-FEATURE = 0                             # Sierra Nevada is the counter in the top-right corner
+FEATURE = ORIGIN_KEYS.index("sierra")   # Sierra Nevada is the counter in the top-right corner
 RIVER_LABELS = [("Sacramento R.", -122.02, 39.35), ("Feather R.", -121.62, 39.12), ("American R.", -121.28, 38.555),
                 ("San Joaquin R.", -121.02, 37.42), ("The Delta", -121.62, 38.04)]
 LAKE_LABELS = ["Lake Oroville", "Folsom Lake", "Lake Tahoe", "Lake Berryessa", "New Melones Lake", "Don Pedro Reservoir",
@@ -279,23 +278,23 @@ def frame(i: int) -> bytes:
     # --- type
     a = ease(t, 0.1, 0.8)
     left = 54
-    text(c, "Where California's", left, 268, 66, (1, 1, 1), a, "bold")
-    text(c, "rivers come from", left, 342, 66, (1, 1, 1), a, "bold")
-    text(c, "every stream, colored by where its water originates", left, 390, 29, (0.92, 0.94, 0.97), a)
+    text(c, "Where California's", left, 234, 66, (1, 1, 1), a, "bold")
+    text(c, "rivers come from", left, 308, 66, (1, 1, 1), a, "bold")
+    text(c, "every stream, colored by where its water originates", left, 356, 29, (0.92, 0.94, 0.97), a)
     pos = int(np.searchsorted(S["count_t"], t, side="right")) - 1
     if pos >= 0:
         pct = 100 * S["count_one"][pos] / S["count_all"][pos]  # type: ignore[index]
         b = ease(t, DRAW0, DRAW0 + 0.4)
-        text(c, f"{pct:.0f}% Sierra Nevada", W - left, 262, 42, rgb(str(ORIGINS[FEATURE]["color"])), b, "bold", right=True)
-        text(c, "of river length drawn", W - left, 298, 25, (0.55, 0.58, 0.64), b, right=True)
-    y0 = 432
-    legend = [o for o in ORIGIN_ORDER if o != 8]
+        text(c, f"{pct:.0f}% Sierra Nevada", W - left, 228, 42, rgb(str(ORIGINS[FEATURE]["color"])), b, "bold", right=True)
+        text(c, "of river length drawn", W - left, 264, 25, (0.55, 0.58, 0.64), b, right=True)
+    y0 = 398
+    legend = [o for o in ORIGIN_ORDER if ORIGIN_KEYS[o] != "colorado"]
     for j, o in enumerate(legend):
         aa = a * (0.45 + 0.55 * ease(t, DRAW0 + j * 0.2, DRAW0 + j * 0.2 + 0.5))
-        text(c, str(ORIGINS[o]["name"]), left + (j // 4) * 300, y0 + j % 4 * 36, 27, rgb(str(ORIGINS[o]["color"])), aa)
+        text(c, str(ORIGINS[o]["name"]), left + (j // 5) * 300, y0 + j % 5 * 36, 27, rgb(str(ORIGINS[o]["color"])), aa)
     grey = (0.46, 0.49, 0.55)
-    text(c, "USGS NHDPlus V2.1  ·  USACE National Inventory of Dams", left, 582, 19, grey, a)
-    text(c, "EPA Level III Ecoregions  ·  regions grouped by our rule", left, 606, 19, grey, a)
+    text(c, "USGS NHDPlus V2.1  ·  USACE National Inventory of Dams", left, 584, 19, grey, a)
+    text(c, "EPA Level III Ecoregions  ·  regions grouped by our rule", left, 608, 19, grey, a)
     if end:
         top = sorted(((v, o) for o, v in S["share"].items()), reverse=True)[:4]  # type: ignore[union-attr]
         text(c, "By length", W / 2, 1706, 27, (0.62, 0.65, 0.71), end, center=True)

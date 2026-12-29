@@ -59,7 +59,7 @@ dd small { display: block; color: var(--muted); font-size: 12.5px; }
 .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(1); }
 
 @media (max-height: 780px) and (min-width: 761px) {
-  .origin, .toggle { min-height: 26px; font-size: 14px; }
+  .origin, .toggle { min-height: 24px; font-size: 14px; }
   #panel { top: 186px; max-height: calc(100% - 196px); }
 }
 @media (max-width: 760px) {
@@ -76,7 +76,7 @@ dd small { display: block; color: var(--muted); font-size: 12.5px; }
   #panel.open #drawer i { transform: translateY(-2px) rotate(135deg); }
   #panel-body { display: none; padding: 0 6px 20px; }
   #panel.open #panel-body { display: block; }
-  .origin { width: 100%; min-height: 44px; font-size: 16px; }
+  .origin { width: 100%; min-height: 40px; font-size: 16px; }
   #toggles { display: grid; grid-template-columns: 1fr 1fr; }
   .toggle { min-height: 44px; }
   #stat, #credits { width: auto; }

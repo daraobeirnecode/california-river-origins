@@ -70,6 +70,23 @@ async function run(name, options) {
   await idle();
   const sierra = await drawn('rivers');
   checks.originFilter = sierra.n > 1000 && sierra.origins.length === 1 && sierra.origins[0] === 0;
+  // The Sierra foothills are their own region: find the button by its label, then check that only that region is drawn.
+  const foothills = await page.evaluate(() => window.riverMap.table.meta.origins.findIndex((o) => o.name === 'Sierra foothills'));
+  await page.click('.origin:has-text("Sierra foothills")');
+  await idle();
+  const foot = await drawn('rivers');
+  checks.foothillsFeatures = foot.n;
+  checks.foothillsFilter = foothills >= 0 && foot.n > 1000 && foot.origins.length === 1 && foot.origins[0] === foothills
+    && (await page.innerText('#callout strong')).includes('Sierra foothills');
+  if (mobile) await drawer();
+  await shot(`${name}-foothills`);
+  await drawer();
+  checks.legendComplete = await page.evaluate(() => {
+    const shown = [...document.querySelectorAll('.origin[data-origin] span')].map((s) => s.textContent);
+    return window.riverMap.table.meta.origins.every((o) => shown.includes(o.name)) && shown.length === window.riverMap.table.meta.origins.length + 1;
+  });
+  checks.legendFits = await page.evaluate(() => [...document.querySelectorAll('.origin, .toggle')].every((b) => b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight));
+  checks.togglesInView = await page.evaluate(() => [...document.querySelectorAll('.toggle')].every((b) => b.getBoundingClientRect().bottom <= innerHeight));
   await page.click('.origin[data-origin="-1"]');
   await page.click('.toggle[data-layer="dams"]');
   await idle();
@@ -114,7 +131,7 @@ async function run(name, options) {
   await idle();
   const text = await page.innerText('#card');
   checks.card = text.replace(/\s+/g, ' ');
-  checks.americanCard = ['American River', 'Folsom Dam', 'Sierra Nevada', 'SF Bay via the Delta'].every((s) => text.includes(s));
+  checks.americanCard = ['American River', 'Folsom Dam', 'Sierra Nevada', 'Sierra foothills', 'SF Bay via the Delta'].every((s) => text.includes(s)) && !text.includes('Coast Range');
   const trace = await page.evaluate(() => {
     const { map, table, state } = window.riverMap;
     const t0 = performance.now();

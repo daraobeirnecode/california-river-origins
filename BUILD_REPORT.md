@@ -1,6 +1,6 @@
 # Build report
 
-Built 2026-12-29. All counts come from `pipeline/` output.
+Built 2026-12-29, source regions revised the same day (ecoregion 6 split). All counts come from `pipeline/` output.
 
 ## Datasets
 
@@ -45,16 +45,19 @@ Byte sizes and SHA-256 hashes: `data/raw_manifest.json`.
 | Source region | EPA Level III codes and names |
 |---|---|
 | Sierra Nevada | 5 Sierra Nevada |
+| Sierra foothills | 6 Central California Foothills and Coastal Mountains, east of the Central Valley |
 | Cascades & Modoc | 4 Cascades; 9 Eastern Cascades Slopes and Foothills |
 | Klamath Mountains | 78 Klamath Mountains/California High North Coast Range |
-| Coast Range | 1 Coast Range; 6 Central California Foothills and Coastal Mountains |
+| Coast Range | 1 Coast Range; 6 Central California Foothills and Coastal Mountains, west of the Central Valley |
 | Southern California | 8 Southern California Mountains; 85 Southern California/Northern Baja Coast |
 | Central Valley | 7 Central California Valley |
 | Mojave & Sonoran Deserts | 14 Mojave Basin and Range; 81 Sonoran Basin and Range |
 | Great Basin | 13 Central Basin and Range; 80 Northern Basin and Range; any other code inside VPU 16 |
 | Upper Colorado (out of state) | every other code inside VPU 14 and 15 (Rockies, Colorado Plateaus, Wyoming Basin, Arizona) |
 
-Level III 6 also covers the low Sierra foothills, so foothill streams on the east side of the Central Valley are colored "Coast Range". That follows the grouping rule; it is not a routing error.
+**Why region 6 is split.** The first version colored all of region 6 "Coast Range", including the foothills east of the valley. The American River then showed 14% Coast Range water and the statewide share was 27.9%. Region 6 is now cut along the Central Valley's centre line; `README.md` describes the method. EPA Level IV was not cached locally, so the cut uses Level III 7 as the divide.
+
+The change moved 18,329 km (10,863 reaches) from Coast Range to Sierra foothills. One other reach (1.6 km) went from Coast Range to Klamath, because its foothill and coast shares are now counted apart. Routing, dams, regulated reaches and destinations did not change.
 
 ## Method choices
 
@@ -95,30 +98,50 @@ A reach is regulated when dams control at least 50% of its area: 6,445 reaches, 
 
 **Tracing.** Reaches are numbered depth-first, so an upstream tree is one id range. 3,846 side-channel links add the range that feeds them. The widest lookup takes about 1 ms.
 
-## Validation (`pipeline/validate.py`): 6 of 6 pass
+## Validation (`pipeline/validate.py`): 9 of 9 pass
 
 | Case | Reaches | Origin at the lowest reach | Dam | Destination | Result |
 |---|---|---|---|---|---|
-| American River below Folsom Dam | 41 | Sierra Nevada 82% | Folsom Dam | SF Bay via the Delta | Pass |
+| American River below Folsom Dam | 41 | Sierra Nevada 82.1%, Sierra foothills 14.0%, Coast Range 0% | Folsom Dam | SF Bay via the Delta | Pass |
 | Upper Sacramento River above Shasta Dam | 65 | Cascades & Modoc 78%, Klamath 22% | | SF Bay via the Delta | Pass |
-| Kern River | 246 | Sierra Nevada 82% | Isabella Dam | Tulare / Closed Basin | Pass |
+| Kern River | 246 | Sierra Nevada 82.2%, Sierra foothills 13.2%, Coast Range 0% | Isabella Dam | Tulare / Closed Basin | Pass |
 | Owens River | 106 | Great Basin 53%, Sierra Nevada 36% | Long Valley | Great Basin Sinks; reaches the LA Aqueduct | Pass |
-| Russian River | 146 | Coast Range 90% | | Pacific Ocean | Pass |
-| Putah Creek below Monticello Dam | 5 | Coast Range 97% | Monticello Dam | SF Bay via the Delta | Pass |
+| Russian River | 146 | Coast Range 89.7%, Klamath 10.3%, Sierra foothills 0% | | Pacific Ocean | Pass |
+| Putah Creek below Monticello Dam | 5 | Coast Range 97.1%, Sierra foothills 0% | Monticello Dam | SF Bay via the Delta | Pass |
+| Tuolumne River below Don Pedro | 66 | Sierra Nevada 72.1%, Sierra foothills 18.7%, Coast Range 0% | Don Pedro | SF Bay via the Delta | Pass |
+| Stanislaus River below New Melones | 69 | Sierra Nevada 67.6%, Sierra foothills 17.1%, Coast Range 0% | New Melones (nearest: Tulloch on 58 reaches) | SF Bay via the Delta | Pass |
+| Mokelumne River below Camanche | 18 | Sierra Nevada 48.8%, Sierra foothills 34.1%, Coast Range 0% | Camanche on 16 reaches, none on the last 2 | SF Bay via the Delta | Pass |
+
+Before the split, every "Sierra foothills" figure above was reported as Coast Range. The rest is Central Valley water, unless listed.
+
+The last two Mokelumne reaches (7.6 km) are not regulated. The undammed Cosumnes River joins there, the drainage area grows from 1,803 to 5,116 km², and the dam-controlled share falls from 88% to 36%. The test requires Camanche on every reach above that confluence. La Grange, Goodwin and Woodbridge dams are not in the set of dams above the size threshold, so they are never named.
+
+Origin assertions: Sierra Nevada plus foothills must supply at least 95% of the American and the Kern and 80% of the other three, on every reach, with Coast Range below 0.5%. Coast Range must supply at least 85% of the Russian River at its mouth and 95% of Putah Creek, with no foothill water.
 
 Each test must hold on every reach of the case, except the Russian River's origin. EPA puts its headwaters above Ukiah in Level III 78, so 20% of the river by length is Klamath-dominant. The first version of the test demanded every reach and failed. The test now requires Coast Range at the mouth, over more than half the length, and on every reach carrying at least half the final drainage area.
 
-Six structural checks also pass: 12 major dams snapped, shares sum to 1, no missing origin or destination, every regulated reach names a dam, the Feather River below Oroville names Oroville Dam, trace ids contiguous.
+Seven structural checks also pass: 12 major dams snapped, shares sum to 1, no missing origin or destination, every regulated reach names a dam, the Feather River below Oroville names Oroville Dam, trace ids contiguous, no foothill source inside the coastal basins (HUC 1801, 1805, 1806, 1807).
 
 ## Stat line by length
 
-27.9% Coast Range, 22.0% Mojave & Sonoran Deserts, 15.7% Sierra Nevada, 11.3% Southern California, 8.7% Klamath Mountains, 6.0% Cascades & Modoc, 5.2% Central Valley, 3.1% Great Basin, 0.07% Upper Colorado.
+| Source region | Before | Now | km now |
+|---|---|---|---|
+| Mojave & Sonoran Deserts | 21.97% | 21.97% | 63,787 |
+| Coast Range | 27.91% | 21.60% | 62,706 |
+| Sierra Nevada | 15.72% | 15.72% | 45,638 |
+| Southern California | 11.30% | 11.30% | 32,808 |
+| Klamath Mountains | 8.66% | 8.66% | 25,133 |
+| Sierra foothills | | 6.31% | 18,329 |
+| Cascades & Modoc | 6.01% | 6.01% | 17,455 |
+| Central Valley | 5.22% | 5.22% | 15,168 |
+| Great Basin | 3.13% | 3.13% | 9,085 |
+| Upper Colorado (out of state) | 0.07% | 0.07% | 199 |
 
 ## Payload
 
 | File | Size |
 |---|---|
-| `ca-rivers.pmtiles` | 24.04 MB (read in ranges) |
+| `ca-rivers.pmtiles` | 24.05 MB (read in ranges) |
 | `trace.bin` (gzip) | 1.19 MB |
 | `meta.json` | 0.21 MB |
 | `hillshade.webp` (only when switched on) | 0.16 MB |
@@ -134,20 +157,23 @@ Desktop 1440x900 and mobile emulation 390x844, both pass:
 
 - no console or page errors, no requests to other hosts
 - PMTiles load (142,843 river features on screen on desktop)
+- the Sierra foothills filter draws only that region (10,256 features on desktop), and the legend lists every region without clipped text
 - origin filter, dam filter, canal and reservoir toggles work; hillshade loads
-- a real click or tap on the American River highlights 2,719 reaches (4,287 km) and shows Folsom Dam, Sierra Nevada and SF Bay via the Delta
+- a real click or tap on the American River highlights 2,719 reaches (4,287 km) and shows Folsom Dam, Sierra Nevada, Sierra foothills and SF Bay via the Delta, with no Coast Range
 - all four aqueduct labels render; all visible buttons on mobile are at least 40 px
 - ready in about 2 s from a local server on this machine's GPU; not tested on a physical phone
 
 ## Film
 
-`ca-river-origins.mp4`: H.264, 1080x1920, 30 fps, 390 frames, 13.0 s, yuv420p, faststart, no audio, 20.8 MB.
+`ca-river-origins.mp4`: H.264, 1080x1920, 30 fps, 390 frames, 13.0 s, yuv420p, faststart, no audio, 20.5 MB.
 
 ## Visual notes against Milan's video
 
 - Close: near-black canvas, charcoal silhouette, bright cores with soft glow, networks growing inland from their outlets, type layout and live counter.
-- Different: nine regions instead of four, so the picture is busier and the legend needs two columns.
+- Different: ten regions instead of four, so the picture is busier and the legend needs two columns.
 - Different: Milan holds one view. The push-in crops the state, so the top of the map fades behind the type.
-- The Sacramento stem is violet because Cascades & Modoc leads Sierra Nevada by 29% to 28% at its mouth. The card calls it mixed; the line color alone does not.
+- The Sacramento stem is violet because Cascades & Modoc leads Sierra Nevada by 29% to 28% at its mouth. Sierra Nevada and foothills together supply 40%, but color follows the single largest region. The card calls it mixed; the line color alone does not.
+- Sierra foothills blue is close to Sierra Nevada blue on purpose. They separate well in close views; at state zoom on a phone the foothills read as a darker edge of the Sierra. For people with red-weak vision the foothills and Cascades & Modoc colors look nearly the same; use the filter or the card to tell them apart.
+- The film's closing line lists the four largest regions, so Sierra foothills (6%) appears in the legend and on the map but not there.
 - A few valley streams look broken where their water passes through unnamed canals.
 - On a phone at state zoom, only two of the four aqueduct labels fit. The others appear one zoom step in.

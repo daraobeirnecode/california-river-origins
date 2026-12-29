@@ -5,7 +5,7 @@ __pycache__/
 data/raw/
 data/work/
 tmp/
-claude-run.log
+claude-run*.log
 PROMPT.txt
 .env*
 *.laz

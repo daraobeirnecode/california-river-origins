@@ -2,7 +2,7 @@
 
 An interactive map and a 13-second vertical film of every NHDPlus V2.1 stream in California (150,953 reaches, 290,308 km), colored by where the water originates. Tap a river to light up everything upstream and see its origin mix, controlling dam and destination.
 
-**By length:** 28% Coast Range, 22% Mojave & Sonoran Deserts, 16% Sierra Nevada, 11% Southern California, 9% Klamath Mountains, 6% Cascades & Modoc, 5% Central Valley, 3% Great Basin.
+**By length:** 22% Mojave & Sonoran Deserts, 22% Coast Range, 16% Sierra Nevada, 11% Southern California, 9% Klamath Mountains, 6% Sierra foothills, 6% Cascades & Modoc, 5% Central Valley, 3% Great Basin.
 
 These are shares of stream *length*, not water volume. Many desert washes are dry most of the year.
 
@@ -37,16 +37,27 @@ Tiling needs tippecanoe 2.79 in WSL Ubuntu (no root needed). Install micromamba 
 | Source region | EPA Level III codes and names |
 |---|---|
 | Sierra Nevada | 5 Sierra Nevada |
+| Sierra foothills | 6 Central California Foothills and Coastal Mountains, east of the Central Valley |
 | Cascades & Modoc | 4 Cascades; 9 Eastern Cascades Slopes and Foothills |
 | Klamath Mountains | 78 Klamath Mountains/California High North Coast Range |
-| Coast Range | 1 Coast Range; 6 Central California Foothills and Coastal Mountains |
+| Coast Range | 1 Coast Range; 6 Central California Foothills and Coastal Mountains, west of the Central Valley |
 | Southern California | 8 Southern California Mountains; 85 Southern California/Northern Baja Coast |
 | Central Valley | 7 Central California Valley |
 | Mojave & Sonoran Deserts | 14 Mojave Basin and Range; 81 Sonoran Basin and Range |
 | Great Basin | 13 Central Basin and Range; 80 Northern Basin and Range; any other code inside VPU 16 |
 | Upper Colorado (out of state) | every other code inside VPU 14 and 15 (Rockies, Colorado Plateaus, Wyoming Basin, Arizona) |
 
-Level III 6 also covers the low Sierra foothills, so foothill streams on the east side of the Central Valley are colored "Coast Range". That follows the grouping rule; it is not a routing error.
+### How ecoregion 6 is split
+
+EPA puts the Sierra foothills and the coastal mountains in one Level III region, 6. Its mainland part is a single ring around the Central Valley (7), so it cannot be sorted polygon by polygon. `read_ecoregions()` in `pipeline/common.py` cuts it in EPSG:5070:
+
+1. Slice the valley every 2 km and join the midpoints of the longest piece of each slice. This gives a centre line that follows the valley's tilt and bend, and ignores side arms.
+2. Extend the line past both ends, along the trend of the nearest 100 km of valley.
+3. Region 6 east of the line is "Sierra foothills" (19,818 km²). West of it is "Coast Range" (56,861 km²), including the San Francisco Bay islands.
+
+The line crosses region 6 only twice: for 63 km near the Sacramento River between Red Bluff and Redding, and for 1.2 km at Grapevine, between the San Emigdio Mountains and the Tehachapi foothills.
+
+Limit: north of Oroville the foothills lie below the Cascades, not the Sierra. They hold 2,929 km (16%) of the "Sierra foothills" streams. EPA Level IV would separate them; it was not in the cached data.
 
 ## Method in short
 

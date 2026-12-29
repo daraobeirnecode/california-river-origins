@@ -3,7 +3,7 @@
 California rivers colored by origin: Python pipeline, MapLibre web app, Skia film. Read `README.md` for commands and `BUILD_REPORT.md` for method and numbers.
 
 - `pipeline/`: `download` > `prepare` + `hillshade` > `network` > `validate` > `export`, all through `run_all.py`. `film.py` is separate.
-- `pipeline/common.py` holds region groups, colors and destinations. `src/` reads them from `public/data/meta.json`; do not copy them.
+- `pipeline/common.py` holds region groups, their display order, colors, destinations and the split of ecoregion 6. `src/` reads them from `public/data/meta.json`; do not copy them.
 - `src/trace.ts` reads `trace.bin`. Column order comes from `meta.json`, so always regenerate both together with `export.py`.
 - Tile feature id = trace id + 1. Row number in `trace.bin` = trace id.
 

@@ -13,3 +13,9 @@ PROMPT.txt
 *.gdb
 *.aprx
 .vscode/
+.vercel/
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.gif

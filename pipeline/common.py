@@ -53,7 +53,8 @@ DESTINATIONS = [
 LAKE_NAMES = {12076080: "Lake Oroville", 120054083: "Shasta Lake", 120054084: "Shasta Lake", 120054085: "Shasta Lake"}
 
 # Guided tour, in order. A stop lights up everything upstream of its reaches: (COMID, expected river
-# name, expected controlling dam). validate.py checks both. "aqueduct" is a key aqueduct lit up as well.
+# name, expected controlling dam). validate.py checks both. "aqueduct" is a key aqueduct lit up as well;
+# the camera fits all of it, or only the part within "aqueduct_frame_km" of the first reach.
 TOUR: list[dict[str, object]] = [
     {"key": "shasta", "reaches": [(2782699, "Sacramento River", "Shasta Dam")]},
     {"key": "feather", "reaches": [(7968453, "Feather River", "Oroville Dam")]},
@@ -61,7 +62,7 @@ TOUR: list[dict[str, object]] = [
     {"key": "delta", "reaches": [(15048261, "Sacramento River", "Shasta Dam"), (1889636, "San Joaquin River", "Don Pedro Main")]},
     {"key": "tuolumne", "reaches": [(17078813, "Tuolumne River", "Don Pedro Main")]},
     {"key": "kern", "reaches": [(17170112, "Kern River", "Isabella Dam")]},
-    {"key": "owens", "reaches": [(20267099, "Owens River", "Long Valley")], "aqueduct": "Los Angeles Aqueduct"},
+    {"key": "owens", "reaches": [(20267099, "Owens River", "Long Valley")], "aqueduct": "Los Angeles Aqueduct", "aqueduct_frame_km": 25},
     {"key": "aqueduct", "reaches": [], "aqueduct": "California Aqueduct"},
     {"key": "colorado", "reaches": [(10005034, "Colorado River", "Hoover Dam")], "aqueduct": "All-American Canal"},
     {"key": "russian", "reaches": [(8272933, "Russian River", None)]},

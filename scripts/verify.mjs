@@ -1,5 +1,6 @@
 // End-to-end check of the built app. Desktop and mobile run in parallel, each in its own browser context.
 // Usage: npm run build && npm run verify
+// Against a deployed site, without a local server: VERIFY_URL=https://example.vercel.app npm run verify
 import { chromium } from 'playwright';
 import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
@@ -8,17 +9,34 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { creditFit, flightSpeed, tourAutoplay, tourControls, tourLinks, tourStops } from './verify-tour.mjs';
 
-// Ask the OS for a free port: fixed ports collide with other projects' preview servers.
-const PORT = await new Promise((done) => { const s = createServer().listen(0, 'localhost', () => { const { port } = s.address(); s.close(() => done(port)); }); });
-const URL = `http://localhost:${PORT}/`;
+// With VERIFY_URL set, test that site. Otherwise serve dist/ on a free port from the OS: fixed ports collide with other projects' preview servers.
+const REMOTE = process.env.VERIFY_URL?.trim();
+const PORT = REMOTE ? 0 : await new Promise((done) => { const s = createServer().listen(0, 'localhost', () => { const { port } = s.address(); s.close(() => done(port)); }); });
+const URL = REMOTE ? new globalThis.URL('./', REMOTE).href : `http://localhost:${PORT}/`;
 const OUT = 'tmp/shots';
 const AMERICAN = [-121.4247, 38.5676];         // near Sacramento State, below Folsom Dam
 mkdirSync(OUT, { recursive: true });
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
+const server = REMOTE ? null : spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
 for (let i = 0; ; i++) {
   try { if ((await (await fetch(URL)).text()).includes("Where California's rivers come from")) break; } catch { /* not up yet */ }
-  if (i > 60) throw new Error('preview server did not start');
+  if (i > (REMOTE ? 20 : 60)) { server?.kill(); throw new Error(`${URL} did not serve the app`); }
   await new Promise((r) => setTimeout(r, 250));
+}
+// The map reads tiles as byte ranges of one file, so the host must answer 206 with exactly the bytes asked for, uncompressed.
+async function byteRanges() {
+  const file = new globalThis.URL('data/ca-rivers.pmtiles', URL);
+  const get = async (range) => {
+    const r = await fetch(file, { headers: { range: `bytes=${range}` } });
+    if (r.status !== 206) { await r.body?.cancel(); return { status: r.status, bytes: null }; }
+    return { status: r.status, bytes: new Uint8Array(await r.arrayBuffer()), contentRange: r.headers.get('content-range') ?? '', encoding: r.headers.get('content-encoding'), type: r.headers.get('content-type'), cache: r.headers.get('cache-control') };
+  };
+  const head = await get('0-126');
+  const size = Number(head.contentRange?.split('/')[1]);
+  const tail = size ? await get(`${size - 100}-${size - 1}`) : { status: 0, bytes: null };
+  return {
+    partialContent: head.status === 206 && tail.status === 206, magic: head.bytes !== null && new TextDecoder().decode(head.bytes.slice(0, 7)) === 'PMTiles',
+    exactLength: head.bytes?.length === 127 && tail.bytes?.length === 100, notCompressed: !head.encoding && !tail.encoding, size, type: head.type, cache: head.cache,
+  };
 }
 const browser = await chromium.launch({ args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
 
@@ -177,10 +195,11 @@ try {
     tourStops(browser, URL, 'tour-tablet', { width: 1024, height: 768 }, false),
     tourControls(browser, URL, false), tourControls(browser, URL, true), tourLinks(browser, URL), creditFit(browser, URL),
   ]);
-  const report = { desktop, mobile, autoplayDesktop, autoplayMobile, ...Object.fromEntries(names.map((n, i) => [n, second[i]])), flight: await flightSpeed(browser, URL) };
+  const report = { url: URL, byteRanges: await byteRanges(), desktop, mobile, autoplayDesktop, autoplayMobile, ...Object.fromEntries(names.map((n, i) => [n, second[i]])), flight: await flightSpeed(browser, URL) };
   writeFileSync('tmp/verify.json', JSON.stringify(report, null, 1));
   console.log(JSON.stringify(report, null, 1));
   for (const [name, c] of Object.entries(report)) {
+    if (name === 'url') continue;
     const bad = Object.entries(c).filter(([k, v]) => v === false || (['errors', 'smallTargets'].includes(k) && v.length)).map(([k]) => k);
     if (c.aqueductLabelsOnScreen && c.aqueductLabelsOnScreen.length !== 4) bad.push('aqueductLabelsOnScreen');
     if (c.hosts && c.hosts.length !== 1) bad.push('externalHosts');
@@ -193,6 +212,6 @@ try {
   }
 } finally {
   await browser.close();
-  server.kill();
+  server?.kill();
 }
 process.exit(failed ? 1 : 0);

@@ -161,7 +161,7 @@ Desktop 1440x900 and mobile emulation 390x844, both pass:
 - origin filter, dam filter, canal and reservoir toggles work; hillshade loads
 - a real click or tap on the American River highlights 2,719 reaches (4,287 km) and shows Folsom Dam, Sierra Nevada, Sierra foothills and SF Bay via the Delta, with no Coast Range
 - the tour plays all ten stops and the ending by itself, desktop and mobile; buttons, keys, deep links and exit work
-- at all ten stops, on 390x844, 360x640, 1440x900, 1366x768 and 1024x768, 0% of the lit line length lies under the interface, and the card stays at least 26 px away
+- at all ten stops, on 390x844, 360x640, 1440x900, 1366x768 and 1024x768, 0% of the lit line length lies under the interface, and the card stays at least 26 px away. One exception: at the Owens stop this applies to the river, while the LA Aqueduct must be partly visible and may continue off screen
 - the credits fit without scrolling at 1366x768, 1024x768, 1280x720, 1440x900 and 1920x1080
 - all four aqueduct labels render; all visible buttons on mobile are at least 40 px
 - ready in about 2 s from a local server on this machine's GPU; not tested on a physical phone
@@ -183,6 +183,7 @@ Desktop 1440x900 and mobile emulation 390x844, both pass:
 
 Where the data differs from the usual story:
 
+- Don Pedro is on the Tuolumne, not the San Joaquin. No single dam controls 25% of the San Joaquin side's dam-controlled area at the Delta, so the reach inherits its dam from the largest controlled inflow. New Melones stores more (2.87 against 2.30 million acre-feet) and Friant has slightly more land above it (4,112 against 3,972 km²), so the caption does not say "largest".
 - The Pit and McCloud alone are controlled by Pit No. 3 and McCloud dams, not Shasta, which lies downstream. The stop therefore traces the Sacramento at Shasta Dam and also lights the upper Sacramento.
 - The Owens basin is mostly Great Basin by area, not Sierra Nevada. That says nothing about where most of its water comes from.
 - The Russian River counts as undammed at its mouth, but one of its 146 reaches (COMID 8268283, just below the East Fork) is 50.2% controlled by Coyote Valley Dam and counts as regulated.

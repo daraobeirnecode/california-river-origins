@@ -23,10 +23,15 @@ npm install
 npm run dev        # development
 npm run build      # type check and production build in dist/
 npm run verify     # Playwright checks: map, tour, controls, overlap, credits (about 80 s)
+VERIFY_URL=https://example.vercel.app npm run verify   # same checks on a deployed site, no local server
 node scripts/record-tour.mjs tmp/tour.mp4   # 1080x1920 video of the tour, needs ffmpeg
 ```
 
 The processed data is in `public/data/`, so the app runs without the pipeline. It makes no requests to other hosts.
+
+In PowerShell, set the address first: `$env:VERIFY_URL = 'https://example.vercel.app'; npm run verify`.
+
+`vercel.json` runs only the Vite build. The map needs byte-range (206), uncompressed responses for `ca-rivers.pmtiles`; `npm run verify` checks this.
 
 ## Rebuild the data
 

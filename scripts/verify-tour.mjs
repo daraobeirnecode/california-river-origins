@@ -20,13 +20,17 @@ const settled = (page) => page.evaluate(async () => {
   }
 });
 
-/** Length of the lit lines on screen, and how much of it lies under the interface. */
+/** Length of the lit lines on screen, and how much of it lies under the interface. The river trace and the aqueduct are measured apart. */
 const overlap = (page) => page.evaluate(() => {
   const { map, tour } = window.riverMap;
   const boxes = ['#tour', '#panel', '#head', '.maplibregl-ctrl-group'].map((s) => document.querySelector(s)?.getBoundingClientRect()).filter((r) => r && r.width && r.height);
   const card = document.querySelector('#tour').getBoundingClientRect();
-  let total = 0; let hidden = 0; let gap = Infinity;
+  // The camera frames only the first part of the LA Aqueduct. The rest may run under a panel or off screen; the river may not.
+  const aqueductMayLeave = tour.status.key === 'owens';
+  const lit = { trace: { total: 0, hidden: 0 }, 'aqueduct-lit': { total: 0, hidden: 0 } };
+  let gap = Infinity;
   for (const f of map.queryRenderedFeatures({ layers: ['trace', 'aqueduct-lit'] })) {
+    const sum = lit[f.layer.id];
     const parts = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
     for (const part of parts) {
       let a = null;
@@ -38,9 +42,9 @@ const overlap = (page) => page.evaluate(() => {
           for (let i = 0; i < n; i++) {
             const [x, y] = [a.x + ((b.x - a.x) * (i + 0.5)) / n, a.y + ((b.y - a.y) * (i + 0.5)) / n];
             if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
-            total += len / n;
-            if (boxes.some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) hidden += len / n;
-            gap = Math.min(gap, Math.hypot(Math.max(card.left - x, 0, x - card.right), Math.max(card.top - y, 0, y - card.bottom)));
+            sum.total += len / n;
+            if (boxes.some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) sum.hidden += len / n;
+            if (f.layer.id === 'trace' || !aqueductMayLeave) gap = Math.min(gap, Math.hypot(Math.max(card.left - x, 0, x - card.right), Math.max(card.top - y, 0, y - card.bottom)));
           }
         }
         a = b;
@@ -48,7 +52,10 @@ const overlap = (page) => page.evaluate(() => {
     }
   }
   const off = tour.status.outline.map((c) => map.project(c)).filter((p) => p.x < 0 || p.y < 0 || p.x > innerWidth || p.y > innerHeight).length;
-  return { litPx: Math.round(total), hiddenPct: +((100 * hidden) / (total || 1)).toFixed(2), cardGapPx: Math.round(gap), outlineOffScreen: off };
+  const { trace, 'aqueduct-lit': aq } = lit;
+  const strict = aqueductMayLeave ? [trace] : [trace, aq];
+  const [total, hidden] = ['total', 'hidden'].map((k) => strict.reduce((s, v) => s + v[k], 0));
+  return { litPx: Math.round(total), aqueductClearPx: Math.round(aq.total - aq.hidden), hiddenPct: +((100 * hidden) / (total || 1)).toFixed(2), cardGapPx: Math.round(gap), outlineOffScreen: off };
 });
 
 /** Visits every stop with the arrow key and measures the overlap and the caption at each one. */
@@ -67,12 +74,13 @@ export async function tourStops(browser, url, name, viewport, phone) {
       const o = await overlap(page);
       stops[s.key] = { ...o, caption };
       if (o.litPx < 200 || o.hiddenPct > 0 || o.outlineOffScreen || o.cardGapPx < 10) bad.push(`${s.key} ${JSON.stringify(o)}`);
+      if (await page.evaluate((k) => Boolean(window.riverMap.tour.facts(k).aqueduct), s.key) && o.aqueductClearPx < 60) bad.push(`${s.key} aqueduct is not visible`);
       // The caption must quote the values the table returns for this stop.
       const missing = await page.evaluate(({ key, text }) => {
         const { table, tour } = window.riverMap;
         const f = tour.facts(key);
         const want = [...f.mix.filter((m) => m.pct >= 1).slice(0, key === 'delta' ? 4 : 5).map((m) => `${Math.round(m.pct)}% ${table.meta.origins[m.index].name}`),
-          ...f.dams.filter(Boolean).map((d) => d[0]), ...(f.km ? [`${Math.round(f.km).toLocaleString('en-US')} km`] : []), ...(f.aqueductKm ? [`${f.aqueductKm} km`] : []), f.destination];
+          ...f.dams.filter(Boolean).map((d) => d[0]), ...(key === 'delta' ? f.dams.map((d) => d[8]).filter((r, i) => r !== f.rivers[i]) : []), ...(f.km ? [`${Math.round(f.km).toLocaleString('en-US')} km`] : []), ...(f.aqueductKm ? [`${f.aqueductKm} km`] : []), f.destination];
         return want.filter((w) => !text.includes(w));
       }, { key: s.key, text: caption });
       if (missing.length) bad.push(`${s.key} caption lacks ${missing.join('; ')}`);

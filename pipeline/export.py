@@ -164,13 +164,16 @@ def main() -> None:
     raw = b"".join(a.tobytes() for _, a in cols)
     (PUBLIC / "trace.bin").write_bytes(gzip.compress(raw, 9, mtime=0))
 
+    # River each dam sits on: the GNIS name of its snapped reach, else the river field in the NID.
+    reach_name = n.drop_duplicates("COMID").set_index("COMID").name
     dams_out = []
     for i in used:
         x = dams.loc[i]
         clean = lambda v: " ".join(str(v).split()) if isinstance(v, str) else None  # noqa: E731
         dams_out.append([clean(x.dam), clean(x.reservoir), int(round(x.height_ft)) if x.height_ft == x.height_ft else None,
                          int(round(x.storage_af)) if x.storage_af == x.storage_af else None, None if pd.isna(x.year) else int(x.year),
-                         round(float(x.Longitude), 4), round(float(x.Latitude), 4), clean(x.State)])
+                         round(float(x.Longitude), 4), round(float(x.Latitude), 4), clean(x.State),
+                         clean(reach_name.get(x.COMID)) or clean(x.river)])
     share = d.groupby("origin").km.sum() / d.km.sum() * 100
     meta = {
         "count": len(d), "columns": [[k, a.dtype.str.lstrip("<|")] for k, a in cols], "km": round(float(d.km.sum())),
@@ -198,7 +201,8 @@ def main() -> None:
             features.append({"type": "Feature", "properties": {"kind": "aqueduct-label", "name": label, "z": z,
                                                                "anchor": "top-right" if label.startswith("All-") else "left"},
                              "geometry": json.loads(shapely.to_geojson(to_ll([at])[0]))})
-    # --- guided tour: which reaches and aqueduct to light up, and their outline for the camera
+    # --- guided tour: which reaches and aqueduct to light up, and the outline the camera fits.
+    # The outline holds the whole trace. A long aqueduct may be framed in part and run off screen.
     row = {int(c): i for i, c in enumerate(d.COMID)}
     links = np.load(WORK / "links.npy")
     tour = []
@@ -207,7 +211,13 @@ def main() -> None:
         r = d.iloc[[row[c] for c, _, _ in stop["reaches"]]]
         mix = [round(float((r[f"pct_{k}"] * r.area_km2).sum() / r.area_km2.sum() * 100), 2) for k in ORIGIN_KEYS] if len(r) else []
         ids = [upstream_ids(row[c], d["size"].values, links) for c, _, _ in stop["reaches"]]
-        lit = [geom[i] for i in ids] + ([np.array([aqueducts[stop["aqueduct"]]])] if "aqueduct" in stop else [])
+        lit = [geom[i] for i in ids]
+        if "aqueduct" in stop:
+            line = aqueducts[stop["aqueduct"]]
+            if "aqueduct_frame_km" in stop:
+                near = lines.geometry.loc[stop["reaches"][0][0]].buffer(stop["aqueduct_frame_km"] * 1000)
+                line = shapely.intersection(line, to_ll([near])[0])
+            lit.append(np.array([line]))
         tour.append({"key": stop["key"], "reaches": [c for c, _, _ in stop["reaches"]], "aqueduct": stop.get("aqueduct"), "mix": mix, "outline": outline(np.concatenate(lit))})
     meta["tour"] = tour
     meta["outline"] = outline(to_ll([shore]))

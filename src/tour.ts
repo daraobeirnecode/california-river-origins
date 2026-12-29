@@ -4,7 +4,7 @@ import type { Dam, Range, TourStop, TraceTable } from './trace';
 
 export interface Highlight { ranges: Range[]; picks: number[]; dams: Dam[]; aqueduct: string | null }
 interface Share { index: number; pct: number }
-interface Facts extends Omit<Highlight, 'dams'> { mix: Share[]; dams: (Dam | null)[]; controlled: number; destination: string; km: number; tributaryDams: Dam[]; aqueductKm: number }
+interface Facts extends Omit<Highlight, 'dams'> { mix: Share[]; rivers: string[]; dams: (Dam | null)[]; controlled: number; destination: string; km: number; tributaryDams: Dam[]; aqueductKm: number }
 interface Content { title: string; lead: (f: Facts) => string; text: (f: Facts, say: Say) => string; pitch: number; bearing: number }
 interface Say { mix: (f: Facts, max?: number) => string; dam: (d: Dam | null) => string; km: (v: number) => string }
 export interface TourDeps {
@@ -15,7 +15,14 @@ export interface TourDeps {
 const FLY_MS = 2600;
 const HOLD_MS = 7000;
 const MARGIN = { x: 40, y: 26 };   // keeps glow and dam labels clear of the interface and the screen edge
+const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 const list = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
+/** Names the controlling dam of one side of the Delta, and its river when that is a tributary rather than the side's own stem. */
+const side = (river: string, dam: Dam | null, name: string) => {
+  const basin = `the ${river.replace(/ River$/, '')} side`;
+  return !dam || !dam[8] || dam[8] === river ? `${basin} is controlled by ${name}`
+    : `the controlling dam this data names for ${basin} is ${name}, on a tributary, the ${dam[8]}`;
+};
 const flowsTo = (f: Facts) => `Flows to: ${f.destination}`;
 
 // Shares are of upstream drainage area, never of water volume. Keyed by the stops in pipeline/common.py.
@@ -27,13 +34,13 @@ const CONTENT: Record<string, Content> = {
   american: { title: 'American River at Folsom', pitch: 35, bearing: 20, lead: flowsTo, text: (f, s) =>
     `${s.dam(f.dams[0])} controls the American River upstream of Sacramento. The land above it is ${s.mix(f)}. ${s.km(f.km)} of streams feed this one point.` },
   delta: { title: 'The Sacramento–San Joaquin Delta', pitch: 15, bearing: -18, lead: flowsTo, text: (f, s) =>
-    `Rivers from the Sierra and the Cascades meet here: ${s.km(f.km)} of streams. Together the two basins are mainly ${s.mix(f, 4)} by area. The controlling dams are ${s.dam(f.dams[0])} for the Sacramento and ${s.dam(f.dams[1])} for the San Joaquin.` },
+    `Rivers from the Sierra and the Cascades meet here: ${s.km(f.km)} of streams. Together the two basins are mainly ${s.mix(f, 4)} by area. ${capital(f.rivers.map((r, i) => side(r, f.dams[i], s.dam(f.dams[i]))).join('; '))}.` },
   tuolumne: { title: 'Tuolumne River below Don Pedro', pitch: 35, bearing: 15, lead: flowsTo, text: (f, s) =>
     `${s.dam(f.dams[0])} controls the Tuolumne before it reaches the Central Valley. The land above is ${s.mix(f)}. ${s.km(f.km)} of streams are lit, up to the Sierra crest.` },
   kern: { title: 'Kern River into the Tulare Basin', pitch: 30, bearing: 10, lead: flowsTo, text: (f, s) =>
     `In this data the Kern ends in a closed basin, not at the sea. It drains ${s.km(f.km)} of streams on land that is ${s.mix(f)}. The controlling dam is ${s.dam(f.dams[0])}.` },
   owens: { title: 'Owens River and the LA Aqueduct', pitch: 20, bearing: -15, lead: flowsTo, text: (f, s) =>
-    `Colored lines: ${s.km(f.km)} of natural streams above the aqueduct intake, on land that is ${s.mix(f)}. The controlling dam is ${s.dam(f.dams[0])}. Dashed white line: the Los Angeles Aqueduct (${s.km(f.aqueductKm)} mapped), a built canal lit separately from the trace.` },
+    `Colored lines: ${s.km(f.km)} of natural streams above the aqueduct intake, on land that is ${s.mix(f)}. The controlling dam is ${s.dam(f.dams[0])}. Dashed white line: the Los Angeles Aqueduct (${s.km(f.aqueductKm)} mapped), a built canal that continues south out of view.` },
   aqueduct: { title: 'California Aqueduct', pitch: 20, bearing: -20, lead: () => 'An aqueduct, not a river', text: (f, s) =>
     `The dashed white line is a built waterway, ${s.km(f.aqueductKm)} mapped, that carries Delta water south. No rivers are lit, because canals are not part of the natural upstream trace; that also means no origin mix or controlling dam here.` },
   colorado: { title: 'Colorado River and All-American Canal', pitch: 20, bearing: 12, lead: flowsTo, text: (f, s) =>
@@ -110,7 +117,7 @@ export function createTour(deps: TourDeps) {
       .filter((m) => m.pct >= 0.5).sort((a, b) => b.pct - a.pct);
     const dams = reaches.map((r) => r.dam);
     return {
-      mix, dams, controlled: reaches[0]?.controlled ?? 0, destination: reaches[0]?.destination ?? '', km: up.km, tributaryDams: table.damsIn(up.ranges),
+      mix, dams, rivers: reaches.map((r) => r.name ?? 'unnamed river'), controlled: reaches[0]?.controlled ?? 0, destination: reaches[0]?.destination ?? '', km: up.km, tributaryDams: table.damsIn(up.ranges),
       aqueductKm: stop.aqueduct ? deps.aqueductKm[stop.aqueduct] : 0, ranges: up.ranges, picks: reaches.map((r) => r.id), aqueduct: stop.aqueduct,
     };
   };

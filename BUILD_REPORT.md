@@ -18,7 +18,7 @@ Built 2026-12-29, source regions revised the same day (ecoregion 6 split). All c
 | EPA Level III Ecoregions | file dated 2024-11-14 | https://dmap-prod-oms-edc.s3.us-east-1.amazonaws.com/ORD/Ecoregions/us/us_eco_l3.zip |
 | Census state boundary (clip) | TIGER/Line 2024 | https://www2.census.gov/geo/tiger/TIGER2024/STATE/tl_2024_us_state.zip |
 | Census shoreline boundary (silhouette) | Cartographic boundary 2024, 1:500k | https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_state_500k.zip |
-| Terrain Tiles (hillshade only) | Terrarium z8 | https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png |
+| Terrain Tiles (static hillshade, tour camera hulls; the app also streams them in 3D, up to z12) | Terrarium z8 | https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png |
 
 Byte sizes and SHA-256 hashes: `data/raw_manifest.json`.
 
@@ -143,7 +143,7 @@ Eight structural checks also pass: 12 major dams snapped, shares sum to 1, no mi
 |---|---|
 | `ca-rivers.pmtiles` | 24.05 MB (read in ranges) |
 | `trace.bin` (gzip) | 1.19 MB |
-| `meta.json` | 0.21 MB |
+| `meta.json` | 0.25 MB |
 | `hillshade.webp` (only when switched on) | 0.16 MB |
 | `overlay.geojson` | 0.07 MB |
 | JavaScript / worker / CSS | 1.02 / 0.50 / 0.08 MB before compression |
@@ -155,7 +155,7 @@ First view loads 1.37 MB of tiles on desktop and 0.52 MB at 390 px.
 
 Desktop 1440x900 and mobile emulation 390x844, both pass:
 
-- no console or page errors, no requests to other hosts
+- no console or page errors, no requests to other hosts from the flat map
 - PMTiles load (142,843 river features on screen on desktop)
 - the Sierra foothills filter draws only that region (10,256 features on desktop), and the legend lists every region without clipped text
 - origin filter, dam filter, canal and reservoir toggles work; hillshade loads
@@ -165,6 +165,38 @@ Desktop 1440x900 and mobile emulation 390x844, both pass:
 - the credits fit without scrolling at 1366x768, 1024x768, 1280x720, 1440x900 and 1920x1080
 - all four aqueduct labels render; all visible buttons on mobile are at least 40 px
 - ready in about 2 s from a local server on this machine's GPU; not tested on a physical phone
+
+- terrain: the button, the compass, right-drag, Ctrl-drag and two-finger tilt switch 3D on and off; Mount Whitney reads 4,274 m on the desktop mesh and no control overlaps another part of the page
+- taps on tilted views pick the river under the finger: the American River, and named rivers on Sierra slopes
+- with the elevation host blocked, the map and the tour run in 2D and tracing works; once it is back, the same button turns 3D on
+- in the tour, taking over by hand or leaving in 3D does not make the view jump
+
+## 3D terrain
+
+- **Elevation:** `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`, no key, `Access-Control-Allow-Origin: *` on GET. Exaggeration 2 on desktop, 1.8 on phones; source zoom up to 12 and 11.
+- **Relief in 3D** is lit in the browser from the same tiles, plus a slight tint by height. The static `hillshade.webp` is used on the flat map only. Land outside California and the sea floor are dimmed.
+- **Tour camera:** `export.py` writes `frame` for each stop, the 3D convex hull of the lit lines (lon, lat, metres). `fit()` in `src/tour.ts` projects it with the exaggeration, so peaks count towards the framing. During the tour the camera center stays at sea level; the framing then does not depend on which elevation tiles have loaded.
+- **Picking:** a river hidden behind a ridge is skipped when a visible one is in reach.
+
+| Stop | Pitch | Bearing | | Stop | Pitch | Bearing |
+|---|---|---|---|---|---|---|
+| Shasta | 60 | 25 | | Kern | 62 | 20 |
+| Feather | 62 | 45 | | Owens | 65 | -75 |
+| American | 65 | 80 | | California Aqueduct | 55 | 135 |
+| Delta | 55 | -30 | | Colorado | 55 | 10 |
+| Tuolumne | 65 | 70 | | Russian | 60 | 20 |
+
+The ending has pitch 20, bearing 0.
+
+Frame times in milliseconds (median / 95th percentile), RTX 5060 laptop GPU, 60 Hz. The phone column is Chromium emulation with 4x CPU throttling on the same GPU, not a real phone.
+
+| View | Desktop 1440x900 | Phone 390x844 |
+|---|---|---|
+| Statewide 2D, idle | 16.7 / 16.8 | 16.7 / 16.8 |
+| Statewide 2D, panning | 16.7 / 149.9 | 16.7 / 150.0 |
+| Sierra 3D, idle | 16.7 / 16.7 | 16.7 / 16.7 |
+| Sierra 3D, panning | 16.7 / 83.3 | 16.7 / 16.8 |
+| Sierra 3D, turning and zooming | 16.7 / 83.2 | 16.7 / 16.8 |
 
 ## Guided tour
 

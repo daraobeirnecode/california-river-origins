@@ -18,8 +18,10 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import shapely
+from scipy.spatial import ConvexHull
 
 from common import ALBERS, CANAL_TYPES, DESTINATIONS, ORIGIN_KEYS, ORIGIN_ORDER, ORIGINS, PUBLIC, TOUR, WORK, find, read_lakes, setup_logging
+from hillshade import X0, Y0, elevation_grid, to_tile
 
 LOG = logging.getLogger("export")
 TIPPECANOE = "$HOME/ca-rivers-tools/mm/envs/tip/bin/tippecanoe"
@@ -79,6 +81,16 @@ def outline(geom: np.ndarray) -> list[list[float]]:
     """Convex hull of lon/lat geometries, used by the app to fit the camera."""
     hull = shapely.convex_hull(shapely.multipoints(shapely.get_coordinates(geom))).simplify(0.01)
     return np.round(shapely.get_coordinates(hull)[:-1], 3).tolist()
+
+
+def frame(geom: np.ndarray, dem: np.ndarray) -> list[list[float]]:
+    """3D convex hull (lon, lat, metres) of lines on the ground. Whatever the camera angle, it bounds the lines on screen."""
+    ll = np.unique(np.round(shapely.get_coordinates(geom), 3), axis=0)
+    tx, ty = to_tile(ll[:, 0], ll[:, 1])
+    row, col = ((ty - Y0) * 256).astype(int), ((tx - X0) * 256).astype(int)
+    m = np.round(dem[row, col] / 20) * 20
+    hull = ConvexHull(np.column_stack([tx, ty, m / 5000]))
+    return [[float(x), float(y), int(z)] for (x, y), z in zip(ll[hull.vertices], m[hull.vertices])]
 
 
 def lakes_layer(ca: shapely.Geometry) -> tuple[gpd.GeoDataFrame, list[dict[str, object]]]:
@@ -205,6 +217,7 @@ def main() -> None:
     # The outline holds the whole trace. A long aqueduct may be framed in part and run off screen.
     row = {int(c): i for i, c in enumerate(d.COMID)}
     links = np.load(WORK / "links.npy")
+    dem = elevation_grid()
     tour = []
     for stop in TOUR:
         # Exact shares: trace.bin rounds to half a percent, which can shift a whole-number caption by one.
@@ -218,7 +231,8 @@ def main() -> None:
                 near = lines.geometry.loc[stop["reaches"][0][0]].buffer(stop["aqueduct_frame_km"] * 1000)
                 line = shapely.intersection(line, to_ll([near])[0])
             lit.append(np.array([line]))
-        tour.append({"key": stop["key"], "reaches": [c for c, _, _ in stop["reaches"]], "aqueduct": stop.get("aqueduct"), "mix": mix, "outline": outline(np.concatenate(lit))})
+        tour.append({"key": stop["key"], "reaches": [c for c, _, _ in stop["reaches"]], "aqueduct": stop.get("aqueduct"), "mix": mix,
+                     "outline": outline(np.concatenate(lit)), "frame": frame(np.concatenate(lit), dem)})
     meta["tour"] = tour
     meta["outline"] = outline(to_ll([shore]))
     (PUBLIC / "meta.json").write_text(json.dumps(meta, separators=(",", ":"), ensure_ascii=False), encoding="utf8")

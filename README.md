@@ -16,18 +16,29 @@ These are shares of stream *length*, not water volume. Many desert washes are dr
 - Shares are of upstream drainage area, not water volume. Lengths count streams inside California only.
 - Canals are never part of a trace. Stops 7 to 9 light an aqueduct as a dashed white line, and the caption says so.
 
+## 3D terrain
+
+The page opens as a flat statewide map. The **3D** button, or tilting the map, switches the terrain on; levelling the map switches it off.
+
+- Desktop: right-drag or Ctrl-drag tilts and turns. Phone: two fingers. The compass, or the 3D button again, goes back to flat.
+- From the statewide view the button flies to the Sierra, seen from the Central Valley, because at state scale the mountains are only a few pixels high.
+- Heights are exaggerated 2 times on desktop and 1.8 times on phones. Phones also use a coarser elevation grid.
+- The tour runs in 3D. Its **3D** button switches it to a flat, north-up version.
+- If the elevation tiles do not load, the map stays in 2D, says so, and the button tries again.
+- Elevation comes from Terrain Tiles on AWS (no key), requested only in 3D: about 8 MB for the first Sierra view on desktop and 3 MB on a phone, 39 MB and 16 MB after the whole tour. All code is in `src/terrain.ts`; tour cameras are in `src/tour.ts`.
+
 ## Run
 
 ```bash
 npm install
 npm run dev        # development
 npm run build      # type check and production build in dist/
-npm run verify     # Playwright checks: map, tour, controls, overlap, credits (about 80 s)
+npm run verify     # Playwright checks: map, tour, terrain, overlap, credits, frame times (about 2 minutes)
 VERIFY_URL=https://example.vercel.app npm run verify   # same checks on a deployed site, no local server
-node scripts/record-tour.mjs tmp/tour.mp4   # 1080x1920 video of the tour, needs ffmpeg
+node scripts/record-tour.mjs tmp/tour.mp4 2.4   # 1080x1920 video of the tour at 2.4x speed, needs ffmpeg
 ```
 
-The processed data is in `public/data/`, so the app runs without the pipeline. It makes no requests to other hosts.
+The processed data is in `public/data/`, so the app runs without the pipeline. The flat map makes no requests to other hosts; 3D loads elevation tiles from `s3.amazonaws.com`.
 
 In PowerShell, set the address first: `$env:VERIFY_URL = 'https://example.vercel.app'; npm run verify`.
 
@@ -85,4 +96,4 @@ Details, counts and limits are in [BUILD_REPORT.md](BUILD_REPORT.md).
 
 ## Credits
 
-USGS/EPA NHDPlus V2.1, USACE National Inventory of Dams, EPA Level III Ecoregions, US Census TIGER/Line, Terrain Tiles on AWS (hillshade). Visual style after Milan Janosov's "Which ocean?".
+USGS/EPA NHDPlus V2.1, USACE National Inventory of Dams, EPA Level III Ecoregions, US Census TIGER/Line, Mapzen Terrain Tiles on AWS (hillshade and 3D terrain): 3DEP, SRTM and GMTED2010 data courtesy of the U.S. Geological Survey, ETOPO1 from NOAA, INEGI Continental relief 2016 for Mexico. Visual style after Milan Janosov's "Which ocean?".

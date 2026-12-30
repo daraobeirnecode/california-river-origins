@@ -3,7 +3,9 @@
 export interface Origin { key: string; name: string; color: string; share: number }
 export type Dam = [name: string, reservoir: string | null, heightFt: number | null, storageAf: number | null, year: number | null, lon: number, lat: number, state: string, river: string | null];
 /** `mix` is the exact share of drainage area per origin, in percent; for two reaches it is their combined area. `outline` is the convex hull the camera fits: the natural trace plus the aqueduct, or the framed part of it. */
-export interface TourStop { key: string; reaches: number[]; aqueduct: string | null; mix: number[]; outline: [number, number][] }
+export interface TourStop { key: string; reaches: number[]; aqueduct: string | null; mix: number[]; outline: [number, number][];
+  /** 3D hull of the lit lines: lon, lat, metres. */
+  frame: [number, number, number][] }
 export interface Meta {
   count: number; km: number; regulatedKm: number;
   columns: [string, string][];

@@ -8,6 +8,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { creditFit, flightSpeed, tourAutoplay, tourControls, tourLinks, tourStops } from './verify-tour.mjs';
+import { frameTimes, terrainControls, terrainFallback, terrainPick, terrainTour } from './verify-terrain.mjs';
 
 // With VERIFY_URL set, test that site. Otherwise serve dist/ on a free port from the OS: fixed ports collide with other projects' preview servers.
 const REMOTE = process.env.VERIFY_URL?.trim();
@@ -68,6 +69,14 @@ async function run(name, options) {
     const f = window.riverMap.map.queryRenderedFeatures({ layers: [l] });
     return { n: f.length, origins: [...new Set(f.map((x) => x.properties.o))], reg: [...new Set(f.map((x) => x.properties.r))] };
   }, layer);
+  // On a busy machine the worker can start late, so give a filter a few seconds to show before the checks read the map.
+  const filtered = async (prop, value) => {
+    await page.waitForFunction(([k, v]) => {
+      const f = window.riverMap.map.queryRenderedFeatures({ layers: ['rivers'] });
+      return f.length > 0 && f.every((x) => x.properties[k] === v);
+    }, [prop, value], { timeout: 8000, polling: 200 }).catch(() => {});   // the check itself reports a failure
+    await idle();
+  };
   const drawer = async () => { if (mobile) { await page.click('#drawer'); await page.waitForTimeout(150); } };
 
   const began = Date.now();
@@ -86,13 +95,13 @@ async function run(name, options) {
   await drawer();
   if (mobile) await shot(`${name}-drawer`);
   await page.click('.origin[data-origin="0"]');
-  await idle();
+  await filtered('o', 0);
   const sierra = await drawn('rivers');
   checks.originFilter = sierra.n > 1000 && sierra.origins.length === 1 && sierra.origins[0] === 0;
   // The Sierra foothills are their own region: find the button by its label, then check that only that region is drawn.
   const foothills = await page.evaluate(() => window.riverMap.table.meta.origins.findIndex((o) => o.name === 'Sierra foothills'));
   await page.click('.origin:has-text("Sierra foothills")');
-  await idle();
+  await filtered('o', foothills);
   const foot = await drawn('rivers');
   checks.foothillsFeatures = foot.n;
   checks.foothillsFilter = foothills >= 0 && foot.n > 1000 && foot.origins.length === 1 && foot.origins[0] === foothills
@@ -108,7 +117,7 @@ async function run(name, options) {
   checks.togglesInView = await page.evaluate(() => [...document.querySelectorAll('.toggle')].every((b) => b.getBoundingClientRect().bottom <= innerHeight));
   await page.click('.origin[data-origin="-1"]');
   await page.click('.toggle[data-layer="dams"]');
-  await idle();
+  await filtered('r', 1);
   const reg = await drawn('rivers');
   checks.regulatedFeatures = { n: reg.n, r: reg.reg };
   checks.damFilter = reg.n > 500 && reg.n < all.n / 4 && reg.reg.length === 1 && reg.reg[0] === 1;
@@ -179,23 +188,31 @@ async function run(name, options) {
 let failed = false;
 try {
   const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
-  // Two batches, so that the GPU is not shared by too many maps at once.
-  const [desktop, mobile, autoplayDesktop, autoplayMobile] = await Promise.all([
-    run('desktop', { viewport: { width: 1440, height: 900 } }),
-    run('mobile', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }),
-    tourAutoplay(browser, URL, { viewport: { width: 1440, height: 900 } }),
-    tourAutoplay(browser, URL, PHONE),
-  ]);
-  const names = ['tourMobile', 'tourSmallPhone', 'tourDesktop', 'tourLaptop', 'tourTablet', 'controlsDesktop', 'controlsMobile', 'links', 'credits'];
-  const second = await Promise.all([
-    tourStops(browser, URL, 'tour-mobile', { width: 390, height: 844 }, true),
-    tourStops(browser, URL, 'tour-small', { width: 360, height: 640 }, true),
-    tourStops(browser, URL, 'tour-desktop', { width: 1440, height: 900 }, false),
-    tourStops(browser, URL, 'tour-laptop', { width: 1366, height: 768 }, false),
-    tourStops(browser, URL, 'tour-tablet', { width: 1024, height: 768 }, false),
-    tourControls(browser, URL, false), tourControls(browser, URL, true), tourLinks(browser, URL), creditFit(browser, URL),
-  ]);
-  const report = { url: URL, byteRanges: await byteRanges(), desktop, mobile, autoplayDesktop, autoplayMobile, ...Object.fromEntries(names.map((n, i) => [n, second[i]])), flight: await flightSpeed(browser, URL) };
+  const DESKTOP = { viewport: { width: 1440, height: 900 } };
+  const report = { url: URL };
+  const batch = async (checks) => { await Promise.all(Object.entries(checks).map(async ([name, check]) => { const t0 = Date.now(); report[name] = await check(); report[name].seconds = Math.round((Date.now() - t0) / 1000); })); };
+  // Independent checks run side by side, in batches so that the GPU is not shared by too many maps at once.
+  // The autoplay checks mostly wait, so the light checks run next to them.
+  await batch({
+    byteRanges,
+    desktop: () => run('desktop', DESKTOP), mobile: () => run('mobile', PHONE),
+    autoplayDesktop: () => tourAutoplay(browser, URL, DESKTOP), autoplayMobile: () => tourAutoplay(browser, URL, PHONE),
+    controlsMobile: () => tourControls(browser, URL, true), links: () => tourLinks(browser, URL), credits: () => creditFit(browser, URL), terrainFallback: () => terrainFallback(browser, URL),
+  });
+  await batch({
+    tourMobile: () => tourStops(browser, URL, 'tour-mobile', { width: 390, height: 844 }, true),
+    tourSmallPhone: () => tourStops(browser, URL, 'tour-small', { width: 360, height: 640 }, true),
+    tourDesktop: () => tourStops(browser, URL, 'tour-desktop', { width: 1440, height: 900 }, false),
+    tourLaptop: () => tourStops(browser, URL, 'tour-laptop', { width: 1366, height: 768 }, false),
+    tourTablet: () => tourStops(browser, URL, 'tour-tablet', { width: 1024, height: 768 }, false),
+    controlsDesktop: () => tourControls(browser, URL, false), terrainTour: () => terrainTour(browser, URL),
+    terrainDesktop: () => terrainControls(browser, URL, false), terrainMobile: () => terrainControls(browser, URL, true),
+    pickDesktop: () => terrainPick(browser, URL, false), pickMobile: () => terrainPick(browser, URL, true),
+  });
+  // Frame times need the GPU to themselves.
+  await batch({ flight: () => flightSpeed(browser, URL) });
+  await batch({ framesDesktop: () => frameTimes(browser, URL, false) });
+  await batch({ framesMobile: () => frameTimes(browser, URL, true) });
   writeFileSync('tmp/verify.json', JSON.stringify(report, null, 1));
   console.log(JSON.stringify(report, null, 1));
   for (const [name, c] of Object.entries(report)) {

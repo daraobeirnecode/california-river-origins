@@ -1,14 +1,17 @@
 // Records the tour on the phone layout as a 1080x1920 video. Needs ffmpeg and a current build.
-// Usage: npm run build && node scripts/record-tour.mjs tmp/tour.mp4
+// Usage: npm run build && node scripts/record-tour.mjs tmp/tour.mp4 [speed]
+// The middle frame of each stop is saved next to the video as stop-NN.png.
 // The page runs on a stepped clock: each video frame advances the app by STEP ms and is captured once its
-// map tiles are in. The result is the real app, played 1.8 times faster than live, without dropped frames.
+// map and elevation tiles are in. The result is the real app, played faster than live (1.8 times by default), without dropped frames.
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 
 const out = process.argv[2] ?? 'tmp/tour.mp4';
-const [FPS, STEP, END_MS] = [30, 60, 4800];
+const [FPS, END_MS] = [30, 4800];
+const STEP = Math.round((1000 / FPS) * Number(process.argv[3] ?? 1.8));
 const DIR = 'tmp/tour-frames';
 // Parts recorded side by side, as [first stop, stop after the last]; 11 is the ending. A part starts by
 // playing the stop before it off camera, so its first frame follows the last frame of the previous part.
@@ -31,7 +34,7 @@ async function record([from, to], part) {
   const index = () => page.evaluate(() => window.riverMap.tour.status.index + 1);
   const step = async () => {
     await page.clock.runFor(STEP);
-    for (let i = 0; i < 12 && !(await page.evaluate(() => window.riverMap.map.areTilesLoaded())); i++) {
+    for (let i = 0; i < 80 && !(await page.evaluate(() => window.riverMap.map.areTilesLoaded())); i++) {
       await new Promise((r) => setTimeout(r, 25));
       await page.clock.runFor(1);
     }
@@ -61,6 +64,6 @@ const run = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-i', `${D
   '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', out], { stdio: 'inherit' });
 // The middle frame of each stop, for a visual check.
 const middle = Object.fromEntries(parts.flatMap(({ marks }, p) => Object.entries(marks).map(([s, f]) => [s, `${DIR}/${p}-${String(f[f.length >> 1]).padStart(5, '0')}.jpg`])));
-writeFileSync(`${DIR}/middle.json`, JSON.stringify(middle, null, 1));
+for (const [stop, file] of Object.entries(middle)) spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', file, path.join(path.dirname(out), `stop-${stop.padStart(2, '0')}.png`)], { stdio: 'inherit' });
 console.log(`${out}: ${list.length} frames, ${(list.length / FPS).toFixed(1)} s`, middle);
 process.exit(run.status ?? 1);

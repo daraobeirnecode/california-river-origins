@@ -2,8 +2,9 @@
 const OUT = 'tmp/shots';
 const PHONE = { isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 
-async function open(browser, url, options, problems) {
+export async function open(browser, url, options, problems, prepare = null) {
   const context = await browser.newContext(options);
+  await prepare?.(context);
   const page = await context.newPage();
   page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`page: ${e.message}`));
@@ -11,8 +12,8 @@ async function open(browser, url, options, problems) {
   await page.waitForSelector('body[data-ready="true"]', { state: 'attached', timeout: 25000 });
   return { context, page };
 }
-const status = (page) => page.evaluate(() => { const { index, playing, arrived, key } = window.riverMap.tour.status; return { index, playing, arrived, key }; });
-const settled = (page) => page.evaluate(async () => {
+export const status = (page) => page.evaluate(() => { const { index, playing, arrived, key } = window.riverMap.tour.status; return { index, playing, arrived, key }; });
+export const settled = (page) => page.evaluate(async () => {
   const { map, tour } = window.riverMap;
   for (let calm = 0, i = 0; calm < 2 && i < 100; i++) {
     await new Promise((r) => setTimeout(r, 150));
@@ -23,7 +24,7 @@ const settled = (page) => page.evaluate(async () => {
 /** Length of the lit lines on screen, and how much of it lies under the interface. The river trace and the aqueduct are measured apart. */
 const overlap = (page) => page.evaluate(() => {
   const { map, tour } = window.riverMap;
-  const boxes = ['#tour', '#panel', '#head', '.maplibregl-ctrl-group'].map((s) => document.querySelector(s)?.getBoundingClientRect()).filter((r) => r && r.width && r.height);
+  const boxes = [...document.querySelectorAll('#tour, #panel, #head, .maplibregl-ctrl-group')].map((e) => e.getBoundingClientRect()).filter((r) => r && r.width && r.height);
   const card = document.querySelector('#tour').getBoundingClientRect();
   // The camera frames only the first part of the LA Aqueduct. The rest may run under a panel or off screen; the river may not.
   const aqueductMayLeave = tour.status.key === 'owens';
@@ -87,8 +88,10 @@ export async function tourStops(browser, url, name, viewport, phone) {
     } else {
       stops.end = { caption };
       if (!caption.includes('22% Coast Range') || !caption.includes('km drawn')) bad.push('ending lacks the stat line');
-      if (await page.evaluate(() => window.riverMap.map.getPitch() !== 0)) bad.push('ending is pitched');
+      if (await page.evaluate(() => window.riverMap.map.getPitch() > 25)) bad.push('ending is steep');
     }
+    const camera = await page.evaluate(() => { const { map } = window.riverMap; return { pitch: Math.round(map.getPitch()), terrain: map.getTerrain() !== null }; });
+    if (!camera.terrain || (i < 10 && (camera.pitch < 55 || camera.pitch > 70))) bad.push(`${s.key} camera ${JSON.stringify(camera)}`);
     const cut = await page.evaluate(() => { const c = document.querySelector('#tour'); const r = c.getBoundingClientRect(); return c.scrollHeight > c.clientHeight + 1 || r.top < 0 || r.bottom > innerHeight; });
     if (cut) bad.push(`${s.key} card is cut off`);
     await page.screenshot({ path: `${OUT}/${name}-${String(i + 1).padStart(2, '0')}.png` });

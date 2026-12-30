@@ -1,18 +1,21 @@
-import { Map as MapLibre, NavigationControl, addProtocol, setWorkerUrl } from 'maplibre-gl';
+import { LngLat, Map as MapLibre, NavigationControl, addProtocol, setWorkerUrl } from 'maplibre-gl';
 import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, LineLayerSpecification, MapMouseEvent, StyleSpecification } from 'maplibre-gl';
-import type { FeatureCollection, Geometry, Position } from 'geojson';
+import type { Feature, FeatureCollection, Geometry, MultiPolygon, Polygon, Position } from 'geojson';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { Protocol } from 'pmtiles';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import { TraceTable, type Dam, type Range, type Reach, type Upstream } from './trace';
 import { createTour, type Highlight } from './tour';
+import { createTerrain, RELIEF_3D, TerrainToggle } from './terrain';
 
 setWorkerUrl(workerUrl);
 addProtocol('pmtiles', new Protocol().tile);
 
 const DATA = new URL(`${import.meta.env.BASE_URL}data/`, document.baseURI).href;
 const BOUNDS: [number, number, number, number] = [-124.48, 32.53, -114.13, 42.01];
+/** Over the Central Valley near Fresno, looking at the high Sierra. */
+const SIERRA = { center: [-118.9, 37.1] as [number, number], zoom: 9.1, pitch: 72, bearing: 52 };
 const FONT = ['Segoe UI', 'Helvetica Neue', 'Arial', 'sans-serif'];
 const mobile = window.matchMedia('(max-width: 760px)');
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -24,7 +27,7 @@ const el = (tag: string, cls = '', text = ''): HTMLElement => {
 };
 const num = (v: number, digits = 0) => v.toLocaleString('en-US', { maximumFractionDigits: digits });
 
-const state = { origin: -1, dams: false, canals: true, lakes: true, relief: false, selected: null as number | null };
+const state = { origin: -1, dams: false, canals: true, lakes: true, relief: false, relief3d: true, terrain: false, selected: null as number | null };
 
 // ---------------------------------------------------------------- style
 const byOrder = (values: number[]): ExpressionSpecification =>
@@ -102,14 +105,17 @@ function applyFilters(map: MapLibre): void {
   const show = (ids: string[], on: boolean) => ids.forEach((id) => map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'));
   show(['canals', 'aqueducts', 'aqueduct-labels'], state.canals);
   show(['lakes', 'lake-labels'], state.lakes);
-  if (state.relief && !map.getSource('relief')) {
+  // In 3D the relief is lit from the terrain's own DEM; on the flat map it is a small static image.
+  const image = state.relief && !state.terrain;
+  if (state.terrain) show(RELIEF_3D, state.relief3d);
+  if (image && !map.getSource('relief')) {
     void fetch(`${DATA}hillshade.json`).then((r) => r.json()).then((coordinates) => {
       if (map.getSource('relief')) return;
       map.addSource('relief', { type: 'image', url: `${DATA}hillshade.webp`, coordinates });
       map.addLayer({ id: 'relief', type: 'raster', source: 'relief', paint: { 'raster-opacity': 0.95 } }, 'lakes');
-      show(['relief'], state.relief);
+      show(['relief'], state.relief && !state.terrain);
     });
-  } else if (map.getLayer('relief')) show(['relief'], state.relief);
+  } else if (map.getLayer('relief')) show(['relief'], image);
 }
 
 const inRanges = (ranges: Range[]): FilterSpecification =>
@@ -212,8 +218,9 @@ function buildPanel(t: TraceTable, map: MapLibre): { refresh: () => void; setShe
   const legend = $('#legend');
   const toggles = $('#toggles');
   const pct = (v: number) => (v < 1 ? '<1' : num(v));
+  const keyOf = (layer: string) => (layer === 'relief' && state.terrain ? 'relief3d' : layer) as 'dams';
   const refresh = () => {
-    toggles.querySelectorAll<HTMLElement>('button').forEach((b) => b.setAttribute('aria-pressed', String(state[b.dataset.layer as 'dams'])));
+    toggles.querySelectorAll<HTMLElement>('button').forEach((b) => b.setAttribute('aria-pressed', String(state[keyOf(b.dataset.layer!)])));
     legend.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.origin) === state.origin)));
     const o = origins[state.origin >= 0 ? state.origin : 0];
     const strong = $('#callout strong');
@@ -241,7 +248,7 @@ function buildPanel(t: TraceTable, map: MapLibre): { refresh: () => void; setShe
     const b = el('button', 'toggle', name) as HTMLButtonElement;
     b.type = 'button';
     b.dataset.layer = key;
-    b.onclick = () => { state[key] = !state[key]; refresh(); };
+    b.onclick = () => { const k = keyOf(key); state[k] = !state[k]; refresh(); };
     toggles.append(b);
   }
   $('#stat').textContent = `By length: ${ranked(t).map((o) => `${num(o.share)}% ${o.name}`).join(' · ')}. ${drawnLine(t)}`;
@@ -258,20 +265,28 @@ function buildPanel(t: TraceTable, map: MapLibre): { refresh: () => void; setShe
   return { refresh, setSheet };
 }
 
-/** Pixel distance from a point to a line feature on screen. */
-function pixelDistance(map: MapLibre, p: { x: number; y: number }, geometry: Geometry): number {
+/** Pixel distance from a point to a line feature on screen, and the place on the line that is closest. */
+function nearestOnLine(map: MapLibre, p: { x: number; y: number }, geometry: Geometry): { px: number; at: [number, number] } {
   const parts = geometry.type === 'LineString' ? [geometry.coordinates] : geometry.type === 'MultiLineString' ? geometry.coordinates : [];
-  let best = Infinity;
+  let px = Infinity;
+  let at: [number, number] = [0, 0];
   for (const part of parts) {
     const pts = part.map((c: Position) => map.project([c[0], c[1]]));
     for (let i = 1; i < pts.length; i++) {
       const [a, b] = [pts[i - 1], pts[i]];
       const [dx, dy] = [b.x - a.x, b.y - a.y];
       const u = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-      best = Math.min(best, Math.hypot(p.x - a.x - u * dx, p.y - a.y - u * dy));
+      const d = Math.hypot(p.x - a.x - u * dx, p.y - a.y - u * dy);
+      if (d < px) { px = d; at = [part[i - 1][0] + u * (part[i][0] - part[i - 1][0]), part[i - 1][1] + u * (part[i][1] - part[i - 1][1])]; }
     }
   }
-  return best;
+  return { px, at };
+}
+
+/** In 3D a river can lie behind a ridge: then the ground drawn at its screen position is somewhere else. */
+function isHidden(map: MapLibre, at: [number, number]): boolean {
+  const metersPerPixel = (78271.5 * Math.cos((at[1] * Math.PI) / 180)) / 2 ** map.getZoom();
+  return map.unproject(map.project(at)).distanceTo(new LngLat(at[0], at[1])) > 15 * metersPerPixel;
 }
 
 function fitView(): { bounds: [number, number, number, number]; padding: { top: number; bottom: number; left: number; right: number } } {
@@ -283,11 +298,14 @@ async function start(): Promise<void> {
   const view = fitView();
   const map = new MapLibre({
     container: 'map', style: buildStyle(t), bounds: view.bounds, fitBoundsOptions: { padding: view.padding }, attributionControl: false,
-    minZoom: 4, maxZoom: 14, maxBounds: [-140, 24, -99, 50], dragRotate: false, pitchWithRotate: false, touchPitch: false, fadeDuration: 150,
+    minZoom: 4, maxZoom: 14, maxBounds: [-140, 24, -99, 50], maxPitch: 80, fadeDuration: 150,
   });
-  map.touchZoomRotate.disableRotation();
-  map.addControl(new NavigationControl({ showCompass: false }), 'bottom-right');
-  map.on('error', (e) => console.error(e.error?.message ?? e));
+  map.addControl(new NavigationControl({ visualizePitch: true }), 'bottom-right');
+  let terrain: ReturnType<typeof createTerrain> | null = null;
+  map.on('error', (e) => {
+    if (terrain?.onError((e as { sourceId?: string }).sourceId)) return;
+    console.error(e.error?.message ?? e);
+  });
   await map.once('load');
 
   const clear = () => { state.selected = null; $('#card').hidden = true; document.body.classList.remove('has-card'); showTrace(map, null); };
@@ -302,13 +320,13 @@ async function start(): Promise<void> {
   const pick = (e: MapMouseEvent): number | null => {
     const r = mobile.matches ? 14 : 8;
     const found = map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: ['hit'] });
-    let best: { id: number; score: number } | null = null;
-    for (const f of found) {
-      // Larger rivers win near-ties, so a stem is easy to hit among its tributaries.
-      const score = pixelDistance(map, e.point, f.geometry) - 1.5 * Number(f.properties.s);
-      if (!best || score < best.score) best = { id: Number(f.id) - 1, score };
-    }
-    return best?.id ?? null;
+    // Larger rivers win near-ties, so a stem is easy to hit among its tributaries.
+    const ranked = found.map((f) => {
+      const { px, at } = nearestOnLine(map, e.point, f.geometry);
+      return { id: Number(f.id) - 1, at, score: px - 1.5 * Number(f.properties.s) };
+    }).sort((a, b) => a.score - b.score);
+    const seen = state.terrain ? ranked.find((c) => !isHidden(map, c.at)) : null;
+    return (seen ?? ranked[0])?.id ?? null;
   };
   map.on('click', (e) => { if (tour.active) return; const id = pick(e); if (id === null) clear(); else select(id); });
   map.on('mouseenter', 'hit', () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -318,16 +336,44 @@ async function start(): Promise<void> {
   const { refresh, setSheet } = buildPanel(t, map);
   const overlay = await (map.getSource('overlay') as GeoJSONSource).getData() as FeatureCollection;
   const aqueductKm = Object.fromEntries(overlay.features.filter((f) => f.properties?.kind === 'aqueduct').map((f) => [f.properties!.name as string, f.properties!.km as number]));
+
+  // ---- 3D
+  const toggle = new TerrainToggle(() => (terrain!.on ? lower() : raise()));
+  map.addControl(toggle, 'bottom-right');
+  const note = (text: string) => { const s = $('#status'); s.textContent = text; s.hidden = false; setTimeout(() => { s.hidden = true; }, 5000); };
+  terrain = createTerrain({
+    map, mobile: mobile.matches, state: overlay.features.find((f) => f.properties?.kind === 'ca') as Feature<Polygon | MultiPolygon>,
+    onChange: () => { state.terrain = terrain!.on; document.body.classList.toggle('is-3d', terrain!.on); toggle.update(terrain!.on, terrain!.failed); refresh(); },
+    onFail: () => { note('3D terrain did not load. Showing the flat map.'); if (tour.active) tour.setFlat(true); else map.easeTo({ pitch: 0, bearing: 0, duration: 400 }); },
+  });
+  let fromHome = false;   // 3D flew here from the statewide view, and the user has not moved since
+  const raise = () => {
+    terrain!.show();
+    if (tour.active) { tour.setFlat(false); return; }
+    // Statewide, the mountains are only a few pixels high, so the first look goes to the Sierra from the Central Valley.
+    fromHome = map.getZoom() < 7 && state.origin < 0 && state.selected === null;
+    if (fromHome) map.flyTo({ ...SIERRA, zoom: SIERRA.zoom - (mobile.matches ? 0.9 : 0), duration: 2600 });
+    else map.easeTo({ pitch: 62, duration: 900 });
+  };
+  const lower = () => {
+    if (tour.active) { tour.setFlat(true); return; }
+    if (fromHome) map.fitBounds(fitView().bounds, { padding: fitView().padding, pitch: 0, bearing: 0, duration: 1800 });
+    else map.easeTo({ pitch: 0, bearing: 0, duration: 700 });
+  };
+  map.on('movestart', (e) => { if (e.originalEvent) fromHome = false; });
+  map.on('pitch', (e) => { if (e.originalEvent && !terrain!.isFlat()) terrain!.show(); });   // tilting reveals the terrain
+  map.on('moveend', () => { if (!tour.active && terrain!.isFlat()) terrain!.hide(); });
+
   let before = { ...state };
   const tour = createTour({
-    map, table: t, aqueductKm, statLine: () => statLine(t), show: (h) => showTrace(map, h), closeSheet: () => { if (mobile.matches) setSheet(false); },
+    map, table: t, aqueductKm, statLine: () => statLine(t), show: (h) => showTrace(map, h), closeSheet: () => { if (mobile.matches) setSheet(false); }, terrain,
     // The tour shows the whole network. The user's own filters come back on exit.
     onStart: () => { clear(); setSheet(false); before = { ...state }; Object.assign(state, { origin: -1, dams: false, canals: true, lakes: true }); refresh(); },
     onExit: () => { const { origin, dams, canals, lakes } = before; Object.assign(state, { origin, dams, canals, lakes }); refresh(); },
   });
   $('#drawer').addEventListener('click', () => { if (tour.active) tour.pause(); });
   $('#tour-start').onclick = () => tour.start();
-  Object.assign(window, { riverMap: { map, table: t, state, select, clear, tour } });   // used by scripts/verify.mjs
+  Object.assign(window, { riverMap: { map, table: t, state, select, clear, tour, terrain } });   // used by scripts/verify.mjs
   await map.once('idle');
   $('#status').hidden = true;
   $('#tour-start').hidden = false;

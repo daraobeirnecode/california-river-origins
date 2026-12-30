@@ -35,12 +35,22 @@ def tile(xy: tuple[int, int]) -> np.ndarray:
     return a[..., 0] * 256 + a[..., 1] + a[..., 2] / 256 - 32768
 
 
-def main() -> None:
-    setup_logging()
+def to_tile(lon: np.ndarray, lat: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Lon/lat to fractional tile coordinates at zoom Z."""
+    return (lon + 180) / 360 * 2**Z, (1 - np.arcsinh(np.tan(np.radians(lat))) / np.pi) / 2 * 2**Z
+
+
+def elevation_grid() -> np.ndarray:
+    """Elevation in metres over all tiles, sea floor set to 0."""
     xs, ys = range(X0, X1 + 1), range(Y0, Y1 + 1)
     with ThreadPoolExecutor(8) as pool:
         tiles = dict(zip([(x, y) for y in ys for x in xs], pool.map(tile, [(x, y) for y in ys for x in xs])))
-    dem = np.block([[tiles[x, y] for x in xs] for y in ys]).clip(0)
+    return np.block([[tiles[x, y] for x in xs] for y in ys]).clip(0)
+
+
+def main() -> None:
+    setup_logging()
+    dem = elevation_grid()
     span = 2 * HALF / 2**Z
     px = span / 256 * 0.79                       # true ground size near 37.5N
     dy, dx = np.gradient(gaussian_filter(dem, 0.8), px)

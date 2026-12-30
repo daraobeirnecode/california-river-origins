@@ -1,6 +1,7 @@
 /** Guided tour: ten stops and a statewide ending. Every number in a caption is read from the trace table at run time. */
 import type { Map as MapLibre } from 'maplibre-gl';
 import type { Dam, Range, TourStop, TraceTable } from './trace';
+import type { Terrain } from './terrain';
 
 export interface Highlight { ranges: Range[]; picks: number[]; dams: Dam[]; aqueduct: string | null }
 interface Share { index: number; pct: number }
@@ -9,11 +10,12 @@ interface Content { title: string; lead: (f: Facts) => string; text: (f: Facts, 
 interface Say { mix: (f: Facts, max?: number) => string; dam: (d: Dam | null) => string; km: (v: number) => string }
 export interface TourDeps {
   map: MapLibre; table: TraceTable; aqueductKm: Record<string, number>; statLine: () => HTMLElement;
-  show: (h: Highlight | null) => void; onStart: () => void; onExit: () => void; closeSheet: () => void;
+  show: (h: Highlight | null) => void; onStart: () => void; onExit: () => void; closeSheet: () => void; terrain: Terrain;
 }
 
 const FLY_MS = 2600;
 const HOLD_MS = 7000;
+const ENDING = { pitch: 20, bearing: 0 };
 const MARGIN = { x: 40, y: 26 };   // keeps glow and dam labels clear of the interface and the screen edge
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 const list = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
@@ -27,25 +29,25 @@ const flowsTo = (f: Facts) => `Flows to: ${f.destination}`;
 
 // Shares are of upstream drainage area, never of water volume. Keyed by the stops in pipeline/common.py.
 const CONTENT: Record<string, Content> = {
-  shasta: { title: 'Pit and McCloud into Shasta Lake', pitch: 25, bearing: -12, lead: flowsTo, text: (f, s) =>
+  shasta: { title: 'Pit and McCloud into Shasta Lake', pitch: 60, bearing: 25, lead: flowsTo, text: (f, s) =>
     `The Pit and McCloud rivers join the upper Sacramento in Shasta Lake. The land draining to ${s.dam(f.dams[0])} is ${s.mix(f)}. ${s.km(f.km)} of California streams are lit above the dam.` },
-  feather: { title: 'Feather River at Oroville', pitch: 30, bearing: 15, lead: flowsTo, text: (f, s) =>
+  feather: { title: 'Feather River at Oroville', pitch: 62, bearing: 45, lead: flowsTo, text: (f, s) =>
     `${s.dam(f.dams[0])} controls the Feather, with ${s.km(f.km)} of streams above it. The drainage area is ${s.mix(f)}. The mapped line between the Sierra and the Cascades is approximate here.` },
-  american: { title: 'American River at Folsom', pitch: 35, bearing: 20, lead: flowsTo, text: (f, s) =>
+  american: { title: 'American River at Folsom', pitch: 65, bearing: 80, lead: flowsTo, text: (f, s) =>
     `${s.dam(f.dams[0])} controls the American River upstream of Sacramento. The land above it is ${s.mix(f)}. ${s.km(f.km)} of streams feed this one point.` },
-  delta: { title: 'The Sacramento–San Joaquin Delta', pitch: 15, bearing: -18, lead: flowsTo, text: (f, s) =>
+  delta: { title: 'The Sacramento–San Joaquin Delta', pitch: 55, bearing: -30, lead: flowsTo, text: (f, s) =>
     `Rivers from the Sierra and the Cascades meet here: ${s.km(f.km)} of streams. Together the two basins are mainly ${s.mix(f, 4)} by area. ${capital(f.rivers.map((r, i) => side(r, f.dams[i], s.dam(f.dams[i]))).join('; '))}.` },
-  tuolumne: { title: 'Tuolumne River below Don Pedro', pitch: 35, bearing: 15, lead: flowsTo, text: (f, s) =>
+  tuolumne: { title: 'Tuolumne River below Don Pedro', pitch: 65, bearing: 70, lead: flowsTo, text: (f, s) =>
     `${s.dam(f.dams[0])} controls the Tuolumne before it reaches the Central Valley. The land above is ${s.mix(f)}. ${s.km(f.km)} of streams are lit, up to the Sierra crest.` },
-  kern: { title: 'Kern River into the Tulare Basin', pitch: 30, bearing: 10, lead: flowsTo, text: (f, s) =>
+  kern: { title: 'Kern River into the Tulare Basin', pitch: 62, bearing: 20, lead: flowsTo, text: (f, s) =>
     `In this data the Kern ends in a closed basin, not at the sea. It drains ${s.km(f.km)} of streams on land that is ${s.mix(f)}. The controlling dam is ${s.dam(f.dams[0])}.` },
-  owens: { title: 'Owens River and the LA Aqueduct', pitch: 20, bearing: -15, lead: flowsTo, text: (f, s) =>
+  owens: { title: 'Owens River and the LA Aqueduct', pitch: 65, bearing: -75, lead: flowsTo, text: (f, s) =>
     `Colored lines: ${s.km(f.km)} of natural streams above the aqueduct intake, on land that is ${s.mix(f)}. The controlling dam is ${s.dam(f.dams[0])}. Dashed white line: the Los Angeles Aqueduct (${s.km(f.aqueductKm)} mapped), a built canal that continues south out of view.` },
-  aqueduct: { title: 'California Aqueduct', pitch: 20, bearing: -20, lead: () => 'An aqueduct, not a river', text: (f, s) =>
+  aqueduct: { title: 'California Aqueduct', pitch: 55, bearing: 135, lead: () => 'An aqueduct, not a river', text: (f, s) =>
     `The dashed white line is a built waterway, ${s.km(f.aqueductKm)} mapped, that carries Delta water south. No rivers are lit, because canals are not part of the natural upstream trace; that also means no origin mix or controlling dam here.` },
-  colorado: { title: 'Colorado River and All-American Canal', pitch: 20, bearing: 12, lead: flowsTo, text: (f, s) =>
+  colorado: { title: 'Colorado River and All-American Canal', pitch: 55, bearing: 10, lead: flowsTo, text: (f, s) =>
     `Colored lines: the Colorado above Imperial Dam, with only its ${s.km(f.km)} of California streams drawn. Its whole drainage area is ${s.mix(f)}, and ${s.dam(f.dams[0])} controls it. Dashed white line: the All-American Canal (${s.km(f.aqueductKm)}), a built canal to the Imperial Valley.` },
-  russian: { title: 'Russian River at the coast', pitch: 30, bearing: 18, lead: flowsTo, text: (f, s) =>
+  russian: { title: 'Russian River at the coast', pitch: 60, bearing: 20, lead: flowsTo, text: (f, s) =>
     `No major dam controls the Russian River at its mouth, but ${f.controlled}% of its area lies above dams on tributaries, such as ${list(f.tributaryDams.slice(0, 2).map(s.dam))}. The land is ${s.mix(f)}. ${s.km(f.km)} of streams are lit.` },
 };
 
@@ -60,37 +62,41 @@ const mercator = ([lon, lat]: number[]) => [(lon + 180) / 360, (1 - Math.asinh(M
 
 export interface Free { left: number; top: number; right: number; bottom: number }
 
-/** Center and zoom that place an outline inside a free rectangle of the screen, for a given pitch and bearing. */
-function fit(outline: number[][], free: Free, width: number, height: number, pitch: number, bearing: number): { center: [number, number]; zoom: number } {
-  const pts = outline.map(mercator);
+/**
+ * Center and zoom that place a set of points inside a free rectangle of the screen, for a given pitch and bearing.
+ * Points are lon, lat and height in metres (already exaggerated). The center is taken at sea level, see aim().
+ */
+function fit(points: number[][], free: Free, width: number, height: number, pitch: number, bearing: number): { center: [number, number]; zoom: number } {
+  const pts = points.map(mercator);
   const [b, p] = [(bearing * Math.PI) / 180, (pitch * Math.PI) / 180];
   const eye = 1.5 * height;   // MapLibre's camera distance at its default field of view
   let cx = pts.reduce((s, q) => s + q[0], 0) / pts.length;
   let cy = pts.reduce((s, q) => s + q[1], 0) / pts.length;
   let zoom = 6;
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 120; i++) {
     const world = 512 * 2 ** zoom;
-    const screen = pts.map(([x, y]) => {
-      const [dx, dy] = [(x - cx) * world, (y - cy) * world];
+    const perMeter = (world * Math.cosh(Math.PI * (1 - 2 * cy))) / 40075016.7;
+    const screen = pts.map(([x, y], n) => {
+      const [dx, dy, up] = [(x - cx) * world, (y - cy) * world, (points[n][2] ?? 0) * perMeter];
       const down = -dx * Math.sin(b) + dy * Math.cos(b);
-      const k = eye / Math.max(eye - down * Math.sin(p), eye * 0.2);
-      return [(dx * Math.cos(b) + dy * Math.sin(b)) * k, down * Math.cos(p) * k];
+      const k = eye / Math.max(eye - down * Math.sin(p) - up * Math.cos(p), eye * 0.2);
+      return [(dx * Math.cos(b) + dy * Math.sin(b)) * k, (down * Math.cos(p) - up * Math.sin(p)) * k];
     });
     const xs = screen.map((q) => q[0]);
     const ys = screen.map((q) => q[1]);
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     const ex = (x0 + x1) / 2 - ((free.left + free.right) / 2 - width / 2);
     const ey = ((y0 + y1) / 2 - ((free.top + free.bottom) / 2 - height / 2)) / Math.cos(p);
-    cx += (0.8 * (ex * Math.cos(b) - ey * Math.sin(b))) / world;
-    cy += (0.8 * (ex * Math.sin(b) + ey * Math.cos(b))) / world;
+    cx += (0.5 * (ex * Math.cos(b) - ey * Math.sin(b))) / world;
+    cy += (0.5 * (ex * Math.sin(b) + ey * Math.cos(b))) / world;
     const scale = Math.min((free.right - free.left - 2 * MARGIN.x) / (x1 - x0), (free.bottom - free.top - 2 * MARGIN.y) / (y1 - y0));
-    zoom = Math.max(4, Math.min(10, zoom + 0.8 * Math.log2(Math.max(scale, 0.01))));
+    zoom = Math.max(4, Math.min(10, zoom + 0.5 * Math.log2(Math.max(scale, 0.01))));
   }
   return { center: [cx * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - 2 * cy))) * 180) / Math.PI], zoom };
 }
 
 export function createTour(deps: TourDeps) {
-  const { map, table } = deps;
+  const { map, table, terrain } = deps;
   const { tour, origins, outline: stateOutline } = table.meta;
   const card = document.querySelector<HTMLElement>('#tour')!;
   const total = tour.length;
@@ -98,6 +104,8 @@ export function createTour(deps: TourDeps) {
   let playing = false;
   let arrived = false;     // the camera has landed on the current stop
   let moved = false;       // the user moved the map since then
+  let flat = false;        // the user switched 3D off, or the terrain did not load
+  let was3d = false;       // the map was in 3D before the tour
   let held = 0;
   let last = 0;
   let frame = 0;
@@ -184,21 +192,28 @@ export function createTour(deps: TourDeps) {
   const free = (): Free => {
     const [w, h] = [innerWidth, innerHeight];
     const c = card.getBoundingClientRect();
-    if (matchMedia('(max-width: 760px)').matches) return { left: 0, right: w, top: document.querySelector('#head')!.getBoundingClientRect().bottom, bottom: c.top };
+    const controls = document.querySelector('.maplibregl-ctrl-bottom-right')!.getBoundingClientRect();
+    if (matchMedia('(max-width: 760px)').matches) return { left: 0, right: w, top: Math.max(document.querySelector('#head')!.getBoundingClientRect().bottom, controls.bottom), bottom: c.top };
     const left = document.querySelector('#panel')!.getBoundingClientRect().right;
     // Wide windows have the card on the right, narrower ones along the bottom.
-    return c.left - left > 260 ? { left, right: c.left, top: 0, bottom: h } : { left, right: w, top: 0, bottom: c.top };
+    return c.left - left > 260 ? { left, right: c.left, top: 0, bottom: h } : { left, right: controls.top < c.top ? controls.left : w, top: 0, bottom: c.top };
   };
   const aim = (duration: number) => {
     const ending = index === total;
-    const { pitch, bearing } = ending ? { pitch: 0, bearing: 0 } : CONTENT[tour[index].key];
+    const { pitch, bearing } = flat ? { pitch: 0, bearing: 0 } : ending ? ENDING : CONTENT[tour[index].key];
     const { clientWidth, clientHeight } = map.getContainer();
-    const view = { ...fit(ending ? stateOutline : tour[index].outline, free(), clientWidth, clientHeight, pitch, bearing), pitch, bearing };
+    const lift = flat ? 0 : terrain.exaggeration;
+    const points = ending ? stateOutline : tour[index].frame.map(([x, y, m]) => [x, y, m * lift]);
+    const view = { ...fit(points, free(), clientWidth, clientHeight, pitch, bearing), pitch, bearing };
+    // The center stays at sea level for the whole tour, so the framing does not depend on which DEM tiles are in.
+    map.setCenterClampedToGround(false);
+    if (map.getCameraTargetElevation() !== 0) map.setCenterElevation(0);
+    if (!flat) terrain.show();
     const mine = ++flight;
     map.stop();
     arrived = false;
     moved = false;
-    map.once('moveend', () => { if (mine === flight) arrived = true; });
+    map.once('moveend', () => { if (mine !== flight) return; arrived = true; if (flat) terrain.hide(); });
     if (duration) map.flyTo({ ...view, duration, curve: 1.25 }); else map.jumpTo(view);
   };
 
@@ -249,13 +264,15 @@ export function createTour(deps: TourDeps) {
     e.stopPropagation();   // keeps the arrow keys from panning a focused map
     run();
   };
-  const onUserMove = (e: { originalEvent?: unknown }) => { if (index >= 0 && e.originalEvent) { moved = true; pause(); } };
-  map.on('dragstart', onUserMove);
-  map.on('zoomstart', onUserMove);
+  // Once the user takes over, the center goes back onto the ground. MapLibre does that without moving the camera.
+  const onUserMove = (e: { originalEvent?: unknown }) => { if (index >= 0 && e.originalEvent) { moved = true; flight++; map.setCenterClampedToGround(true); pause(); } };
+  for (const type of ['dragstart', 'zoomstart', 'rotatestart', 'pitchstart'] as const) map.on(type, onUserMove);
   map.on('resize', () => { if (index >= 0 && !moved) aim(0); });
 
   function start(at = 0): void {
     if (index < 0) {
+      was3d = terrain.on;
+      flat = false;
       deps.onStart();
       document.body.classList.add('touring');
       card.hidden = false;
@@ -278,9 +295,15 @@ export function createTour(deps: TourDeps) {
     document.body.classList.remove('touring');
     deps.show(null);
     deps.onExit();
-    // Rotation is locked outside the tour, so level the map before handing it back.
     map.stop();
-    map.easeTo({ pitch: 0, bearing: 0, duration: 600 });
+    if (terrain.on && !flat && (was3d || moved)) {
+      // The user is exploring in 3D: leave the camera where it is and only put its center back on the ground.
+      map.setCenterClampedToGround(true);
+      map.easeTo({ zoom: map.getZoom(), duration: 1, freezeElevation: true, essential: true });
+    } else {
+      map.once('moveend', () => { if (index < 0) map.setCenterClampedToGround(true); });
+      map.easeTo({ pitch: 0, bearing: 0, duration: 600 });   // the terrain goes off when the map is level
+    }
     const url = new URL(location.href);
     url.searchParams.delete('tour');
     url.searchParams.delete('stop');
@@ -296,8 +319,11 @@ export function createTour(deps: TourDeps) {
     start(Number.isInteger(n) && n >= 1 && n <= total ? n - 1 : 0);
   };
 
+  /** Switches the tour between 3D and a flat, north-up map. */
+  const setFlat = (value: boolean) => { flat = value; if (index >= 0) aim(FLY_MS / 2); };
+
   return {
-    start, exit, pause, fromUrl, free, setRate: (r: number) => { rate = r; },
+    start, exit, pause, setFlat, fromUrl, free, setRate: (r: number) => { rate = r; },
     get active() { return index >= 0; },
     get status() { return { index, playing, arrived, total, key: tour[index]?.key ?? (index === total ? 'end' : null), outline: index === total ? stateOutline : tour[index]?.outline }; },
     facts: (key: string) => facts(tour.find((s) => s.key === key)!),   // used by scripts/verify.mjs

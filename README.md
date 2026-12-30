@@ -33,7 +33,7 @@ The page opens as a flat statewide map. The **3D** button, or tilting the map, s
 npm install
 npm run dev        # development
 npm run build      # type check and production build in dist/
-npm run verify     # Playwright checks: map, tour, terrain, overlap, credits, frame times (about 2 minutes)
+npm run verify     # Playwright checks: map, tour, terrain, overlap, credits, frame times (about 2.5 minutes)
 VERIFY_URL=https://example.vercel.app npm run verify   # same checks on a deployed site, no local server
 node scripts/record-tour.mjs tmp/tour.mp4 2.4   # 1080x1920 video of the tour at 2.4x speed, needs ffmpeg
 ```

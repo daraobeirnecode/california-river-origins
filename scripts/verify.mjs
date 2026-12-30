@@ -192,11 +192,13 @@ try {
   const report = { url: URL };
   const batch = async (checks) => { await Promise.all(Object.entries(checks).map(async ([name, check]) => { const t0 = Date.now(); report[name] = await check(); report[name].seconds = Math.round((Date.now() - t0) / 1000); })); };
   // Independent checks run side by side, in batches so that the GPU is not shared by too many maps at once.
-  // The autoplay checks mostly wait, so the light checks run next to them.
+  // The autoplay checks time a hold in real seconds, so their batch stays small.
   await batch({
     byteRanges,
     desktop: () => run('desktop', DESKTOP), mobile: () => run('mobile', PHONE),
     autoplayDesktop: () => tourAutoplay(browser, URL, DESKTOP), autoplayMobile: () => tourAutoplay(browser, URL, PHONE),
+  });
+  await batch({
     controlsMobile: () => tourControls(browser, URL, true), links: () => tourLinks(browser, URL), credits: () => creditFit(browser, URL), terrainFallback: () => terrainFallback(browser, URL),
   });
   await batch({

@@ -10,7 +10,9 @@
     "verify": "node scripts/verify.mjs"
   },
   "dependencies": {
+    "@mapbox/vector-tile": "^3.0.0",
     "maplibre-gl": "^6.23.1",
+    "pbf": "^5.2.1",
     "pmtiles": "^4.5.0"
   },
   "devDependencies": {

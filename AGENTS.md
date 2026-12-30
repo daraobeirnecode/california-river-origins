@@ -6,6 +6,7 @@ California rivers colored by origin: Python pipeline, MapLibre web app, Skia fil
 - `pipeline/common.py` holds region groups, their display order, colors, destinations and the split of ecoregion 6. `src/` reads them from `public/data/meta.json`; do not copy them.
 - `src/trace.ts` reads `trace.bin`. Column order comes from `meta.json`, so always regenerate both together with `export.py`.
 - `src/terrain.ts` holds everything about 3D: elevation source, exaggeration, relief, sky, fallback to 2D. 3D is on exactly when the map is tilted (and during the tour, unless switched off there).
+- `src/flow.ts` (with `flow-worker.ts` and `widths.ts`) is the intro and the moving light. It decodes the tiles the map already loads, takes directions and distances from `trace.bin` and `meta.flow` (`pipeline/flow.py`), and in 3D uses MapLibre internals: check 3D by eye after a MapLibre upgrade.
 - Tile feature id = trace id + 1. Row number in `trace.bin` = trace id.
 
 Rules:

@@ -2,7 +2,7 @@
 
 ca-rivers.pmtiles   layers: rivers, canals, lakes (tippecanoe, run in WSL)
 trace.bin           gzip-compressed column table, one row per drawn reach, row number = trace id
-meta.json           names, dams, side-channel links, statistics
+meta.json           names, dams, side-channel links, statistics, tour stops, flow facts
 overlay.geojson     California silhouette, four key aqueducts, reservoir label points
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ import shapely
 from scipy.spatial import ConvexHull
 
 from common import ALBERS, CANAL_TYPES, DESTINATIONS, ORIGIN_KEYS, ORIGIN_ORDER, ORIGINS, PUBLIC, TOUR, WORK, find, read_lakes, setup_logging
+from flow import flow_facts
 from hillshade import X0, Y0, elevation_grid, to_tile
 
 LOG = logging.getLogger("export")
@@ -235,6 +236,7 @@ def main() -> None:
                      "outline": outline(np.concatenate(lit)), "frame": frame(np.concatenate(lit), dem)})
     meta["tour"] = tour
     meta["outline"] = outline(to_ll([shore]))
+    meta["flow"] = flow_facts()
     (PUBLIC / "meta.json").write_text(json.dumps(meta, separators=(",", ":"), ensure_ascii=False), encoding="utf8")
     (PUBLIC / "overlay.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": features}, separators=(",", ":")))
     sizes = {p.name: p.stat().st_size for p in sorted(PUBLIC.iterdir())}

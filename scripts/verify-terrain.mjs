@@ -214,15 +214,16 @@ export async function frameTimes(browser, url, phone) {
   const errors = [];
   const { context, page } = await open(browser, url, phone ? PHONE : DESKTOP, errors);
   if (phone) await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.waitForFunction(() => window.riverMap.flow.status.phase === 'done', null, { timeout: 30000 });
   const sample = (move) => page.evaluate((pan) => new Promise((done) => {
     const { map } = window.riverMap;
     if (pan) map.easeTo({ ...pan, duration: 3000, easing: (t) => t });
-    const t = []; const t0 = performance.now(); let last = t0;
+    const t = []; const t0 = performance.now(); const drawn = window.riverMap.flow.status.frames; let last = t0;
     const f = (now) => {
       t.push(now - last); last = now;
       if (now - t0 < 3000) { requestAnimationFrame(f); return; }
       const s = t.slice(1).sort((a, b) => a - b);
-      done({ medianMs: +s[s.length >> 1].toFixed(1), p95Ms: +s[Math.floor(s.length * 0.95)].toFixed(1), maxMs: +s.at(-1).toFixed(1) });
+      done({ medianMs: +s[s.length >> 1].toFixed(1), p95Ms: +s[Math.floor(s.length * 0.95)].toFixed(1), maxMs: +s.at(-1).toFixed(1), flowFps: Math.round((window.riverMap.flow.status.frames - drawn) / 3), flowLevel: window.riverMap.flow.status.level });
     };
     requestAnimationFrame(f);
   }), move);
@@ -236,5 +237,5 @@ export async function frameTimes(browser, url, phone) {
   await calm(page);
   out.sierraRotateZoom = await sample({ bearing: 110, zoom: 9.8 });
   await context.close();
-  return { ok: true, cpuThrottle: phone ? 4 : 1, ...out, errors };
+  return { ok: true, idleSmooth: out.statewideIdle.medianMs < (phone ? 34 : 17.5) && out.sierraIdle.medianMs < (phone ? 34 : 17.5), cpuThrottle: phone ? 4 : 1, ...out, errors };
 }

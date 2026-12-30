@@ -59,6 +59,7 @@ dd small { display: block; color: var(--muted); font-size: 12.5px; }
 .maplibregl-ctrl-group button { width: 40px !important; height: 40px !important; }
 .maplibregl-ctrl-group button + button { border-top: 1px solid var(--line) !important; }
 .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(1); }
+.flow-toggle button { display: grid; place-items: center; color: var(--text); }
 .terrain-toggle button { font-size: 15px; font-weight: 700; color: var(--text); }
 .terrain-toggle button[aria-pressed='true'] { color: #04060c; background: #f3f6fa !important; border-radius: 4px; }
 .maplibregl-ctrl-group button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: none; }
@@ -127,7 +128,7 @@ dd small { display: block; color: var(--muted); font-size: 12.5px; }
   .maplibregl-ctrl-bottom-right { top: 66px; right: 16px; bottom: auto; }
   .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0 0 8px; }
   .maplibregl-ctrl-group .maplibregl-ctrl-zoom-in, .maplibregl-ctrl-group .maplibregl-ctrl-zoom-out { display: none; }
-  body:not(.is-3d) .maplibregl-ctrl-group:not(.terrain-toggle), .touring .maplibregl-ctrl-group:not(.terrain-toggle) { display: none; }
+  body:not(.is-3d) .maplibregl-ctrl-group:not(.terrain-toggle, .flow-toggle), .touring .maplibregl-ctrl-group:not(.terrain-toggle) { display: none; }
   .touring .maplibregl-ctrl-bottom-right { top: 6px; right: 8px; }
   .has-card #callout { display: none; }
   #status { bottom: 130px; }

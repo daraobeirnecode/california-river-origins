@@ -8,9 +8,19 @@ import './style.css';
 import { TraceTable, type Dam, type Range, type Reach, type Upstream } from './trace';
 import { createTour, type Highlight } from './tour';
 import { createTerrain, RELIEF_3D, TerrainToggle } from './terrain';
+import { createFlow, FlowToggle, type Flow } from './flow';
+import { CORE_WIDTH, WIDTH_BASE } from './widths';
 
 setWorkerUrl(workerUrl);
-addProtocol('pmtiles', new Protocol().tile);
+let flow: Flow | null = null;
+const protocol = new Protocol();
+// Every river tile that MapLibre receives also goes to the flow animation, so nothing is downloaded twice.
+addProtocol('pmtiles', async (params, abort) => {
+  const res = await protocol.tile(params, abort) as { data: ArrayBuffer | Uint8Array | null };
+  const [, z, x, y] = params.url.match(/\/(\d+)\/(\d+)\/(\d+)$/) ?? [];
+  if (z && params.type !== 'json') flow?.offer(+z, +x, +y, res.data);
+  return res as { data: ArrayBuffer };
+});
 
 const DATA = new URL(`${import.meta.env.BASE_URL}data/`, document.baseURI).href;
 const BOUNDS: [number, number, number, number] = [-124.48, 32.53, -114.13, 42.01];
@@ -34,11 +44,8 @@ const byOrder = (values: number[]): ExpressionSpecification =>
   ['interpolate', ['linear'], ['get', 's'], ...values.flatMap((v, i) => [i + 1, v])] as unknown as ExpressionSpecification;
 /** Interpolate a per-order value across zoom levels. */
 const byZoom = (stops: [number, number[]][]): ExpressionSpecification =>
-  ['interpolate', ['exponential', 1.35], ['zoom'], ...stops.flatMap(([z, v]) => [z, byOrder(v)])] as unknown as ExpressionSpecification;
+  ['interpolate', ['exponential', WIDTH_BASE], ['zoom'], ...stops.flatMap(([z, v]) => [z, byOrder(v)])] as unknown as ExpressionSpecification;
 
-const CORE_WIDTH: [number, number[]][] = [
-  [4.2, [0.35, 0.42, 0.55, 0.75, 1, 1.3, 1.6]], [5.4, [0.45, 0.6, 0.85, 1.2, 1.7, 2.3, 2.9]], [8, [0.8, 1.05, 1.5, 2.1, 2.9, 3.8, 4.6]], [12, [1.5, 2.1, 3, 4.2, 5.6, 7.2, 8.6]],
-];
 const scaled = (f: number, add = 0) => byZoom(CORE_WIDTH.map(([z, v]) => [z, v.map((x) => x * f + add)]));
 const CORE_OPACITY = byZoom([[5, [0.42, 0.6, 0.8, 0.95, 1, 1, 1]], [7.5, [0.6, 0.75, 0.9, 1, 1, 1, 1]], [10, [0.85, 0.92, 1, 1, 1, 1, 1]]]);
 
@@ -122,6 +129,7 @@ const inRanges = (ranges: Range[]): FilterSpecification =>
   ['any', ...ranges.map(([a, b]) => ['all', ['>=', ['id'], a + 1], ['<', ['id'], b + 1]])] as unknown as FilterSpecification;
 
 function showTrace(map: MapLibre, trace: Highlight | null): void {
+  flow?.trace(trace ? trace.ranges : null);
   const none = ['literal', false] as unknown as FilterSpecification;
   for (const id of ['trace-glow', 'trace', 'trace-hot']) map.setFilter(id, trace ? inRanges(trace.ranges) : none);
   map.setFilter('trace-pick', trace ? inRanges(trace.picks.map((id) => [id, id + 1])) : none);
@@ -300,6 +308,12 @@ async function start(): Promise<void> {
     container: 'map', style: buildStyle(t), bounds: view.bounds, fitBoundsOptions: { padding: view.padding }, attributionControl: false,
     minZoom: 4, maxZoom: 14, maxBounds: [-140, 24, -99, 50], maxPitch: 80, fadeDuration: 150,
   });
+  // A link into the tour goes straight there, without the intro.
+  const touring = new URLSearchParams(location.search).get('tour') === '1';
+  flow = createFlow({
+    map, table: t, intro: !touring, filter: () => ({ origin: state.origin, dams: state.dams }),
+    load: async (z, x, y) => (await protocol.tile({ url: `pmtiles://${DATA}ca-rivers.pmtiles/${z}/${x}/${y}`, type: 'arrayBuffer' }, new AbortController())).data as ArrayBuffer | null,
+  });
   map.addControl(new NavigationControl({ visualizePitch: true }), 'bottom-right');
   let terrain: ReturnType<typeof createTerrain> | null = null;
   map.on('error', (e) => {
@@ -340,6 +354,7 @@ async function start(): Promise<void> {
   // ---- 3D
   const toggle = new TerrainToggle(() => (terrain!.on ? lower() : raise()));
   map.addControl(toggle, 'bottom-right');
+  map.addControl(new FlowToggle(flow), 'bottom-right');
   const note = (text: string) => { const s = $('#status'); s.textContent = text; s.hidden = false; setTimeout(() => { s.hidden = true; }, 5000); };
   terrain = createTerrain({
     map, mobile: mobile.matches, state: overlay.features.find((f) => f.properties?.kind === 'ca') as Feature<Polygon | MultiPolygon>,
@@ -348,6 +363,7 @@ async function start(): Promise<void> {
   });
   let fromHome = false;   // 3D flew here from the statewide view, and the user has not moved since
   const raise = () => {
+    flow!.skip();
     terrain!.show();
     if (tour.active) { tour.setFlat(false); return; }
     // Statewide, the mountains are only a few pixels high, so the first look goes to the Sierra from the Central Valley.
@@ -368,12 +384,12 @@ async function start(): Promise<void> {
   const tour = createTour({
     map, table: t, aqueductKm, statLine: () => statLine(t), show: (h) => showTrace(map, h), closeSheet: () => { if (mobile.matches) setSheet(false); }, terrain,
     // The tour shows the whole network. The user's own filters come back on exit.
-    onStart: () => { clear(); setSheet(false); before = { ...state }; Object.assign(state, { origin: -1, dams: false, canals: true, lakes: true }); refresh(); },
+    onStart: () => { flow!.skip(); clear(); setSheet(false); before = { ...state }; Object.assign(state, { origin: -1, dams: false, canals: true, lakes: true }); refresh(); },
     onExit: () => { const { origin, dams, canals, lakes } = before; Object.assign(state, { origin, dams, canals, lakes }); refresh(); },
   });
   $('#drawer').addEventListener('click', () => { if (tour.active) tour.pause(); });
   $('#tour-start').onclick = () => tour.start();
-  Object.assign(window, { riverMap: { map, table: t, state, select, clear, tour, terrain } });   // used by scripts/verify.mjs
+  Object.assign(window, { riverMap: { map, table: t, state, select, clear, tour, terrain, flow } });   // used by scripts/verify.mjs
   await map.once('idle');
   $('#status').hidden = true;
   $('#tour-start').hidden = false;

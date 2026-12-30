@@ -143,10 +143,10 @@ Eight structural checks also pass: 12 major dams snapped, shares sum to 1, no mi
 |---|---|
 | `ca-rivers.pmtiles` | 24.05 MB (read in ranges) |
 | `trace.bin` (gzip) | 1.19 MB |
-| `meta.json` | 0.25 MB |
+| `meta.json` | 0.25 MB (0.08 MB gzip; flow data adds 9 kB, 4 kB gzip) |
 | `hillshade.webp` (only when switched on) | 0.16 MB |
 | `overlay.geojson` | 0.07 MB |
-| JavaScript / worker / CSS | 1.02 / 0.50 / 0.08 MB before compression |
+| JavaScript / map worker / flow worker / CSS | 1.06 / 0.50 / 0.01 / 0.08 MB before compression |
 | Whole `dist/` | 27.3 MB |
 
 First view loads 1.37 MB of tiles on desktop and 0.52 MB at 390 px.
@@ -171,6 +171,42 @@ Desktop 1440x900 and mobile emulation 390x844, both pass:
 - with the elevation host blocked, the map and the tour run in 2D and tracing works; once it is back, the same button turns 3D on
 - in the tour, taking over by hand or leaving in 3D does not make the view jump
 
+- flow: see "Flow animation"
+
+## Flow animation
+
+**Technique.** A custom WebGL layer in MapLibre draws the light. A worker decodes the river lines from the same tile bytes that MapLibre has already fetched, so there are no extra downloads. Each reach has its start and end distance from the source and its pulse phase in a small texture; the shader moves the light along the line.
+
+- Not chosen: animated dashes (`line-dasharray`) restart at every reach and tile edge, and re-upload on each step. `line-gradient` needs one GeoJSON line per gradient, which is not possible for 150,953 reaches in vector tiles. Drawing through MapLibre's terrain textures worked, but cost about three times as much per frame.
+- **Tiles are unchanged.** `ca-rivers.pmtiles` and `trace.bin` are the same files as before, so the 150,953 reaches and all trace ids are the same. `meta.json` gained one field, `flow`, written by `pipeline/flow.py`.
+- **In 2D** the map is kept as pictures below and above the light. While the map rests, only the light is redrawn.
+- **In 3D** the light is drawn on the same mesh as the terrain, with the same depth buffer and a small lift. Ridges hide it, and it does not flicker against the ground.
+
+**Direction.** The tile lines follow NHDPlus digitizing order. Of 135,890 connected pairs of reaches, 135,806 meet end to start within 1 m. The other 84 are gaps where a river runs outside California. None look reversed. 12,159 streams have no network connection; of those with more than 60 m of relief, 94.6% run downhill in the elevation data. The 474 that climb more than 30 m are listed in `meta.flow.uphill` and play the other way.
+
+**Distance from the source.** Added up from the trace table in the browser. `meta.flow.inflow` gives 416 reaches a starting distance: rivers that enter from another state (longest 2,632 km, the Colorado) and rivers that continue below a gap. Against a separate calculation in the pipeline, 98.9% of reaches agree within 1 km; the largest difference is 29 km, on side channels. This affects timing only, not color or direction.
+
+**Intro.** 6.3 s: 5.6 s from the sources to the end of the longest river, then 0.7 s for canals and labels. The distance scale is logarithmic, because most streams are short. It starts when the first tiles are ready, and later tiles join at the current point.
+
+**Speed by stream order.** 0.34 pulses per second everywhere. The distance between pulses grows from 80 px (order 1) to 190 px (order 8), so the light moves at about 27 px/s on small streams and 65 px/s on the largest. Phase is continuous along each river.
+
+**Canals and aqueducts stay still.** They are not part of the natural network, and their direction is not reliable in the data.
+
+**Saving power.** 30 frames per second at rest, nothing while the tab is hidden, and four quality levels (30, 30, 24 and 15 frames per second, with fewer small streams at the wider zooms). No test on this machine left the top level. During a pan or zoom below zoom 7, only streams of order 3 and up carry light.
+
+Flow checks in `npm run verify`:
+
+- the intro starts, grows and ends within its time, on desktop and phone, also with delayed tiles; wheel, key, 3D and tour each skip it
+- the picture keeps changing after the intro, in 2D, close up, in a trace and in 3D, and stops when paused or hidden
+- with reduced motion there is no intro and no movement until the play button is pressed
+- direction: the Sacramento must run south, the American west and the San Joaquin north. The test checks the line's heading and phase, then compares brightness along the river in two frozen frames 0.12 pulses apart. The light moved 21, 17 and 18 px the right way (expected about 18). At all 631 joints on screen, distance grows downstream
+
+Limits:
+
+- the 3D part uses MapLibre internals (`map.terrain.tileManager`), so a MapLibre upgrade can break it
+- if the browser loses its WebGL context (rare), the flat map and the flow come back by themselves. In 3D the ground stays partly blank until the page is reloaded; the version before this change did the same
+- not tested on a physical phone
+
 ## 3D terrain
 
 - **Elevation:** `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`, no key, `Access-Control-Allow-Origin: *` on GET. Exaggeration 2 on desktop, 1.8 on phones; source zoom up to 12 and 11.
@@ -188,15 +224,17 @@ Desktop 1440x900 and mobile emulation 390x844, both pass:
 
 The ending has pitch 20, bearing 0.
 
-Frame times in milliseconds (median / 95th percentile), RTX 5060 laptop GPU, 60 Hz. The phone column is Chromium emulation with 4x CPU throttling on the same GPU, not a real phone.
+Frame times in milliseconds with the flow running (median / 95th percentile), RTX 5060 laptop GPU, 60 Hz. The phone column is Chromium emulation with 4x CPU throttling on the same GPU, not a real phone.
 
 | View | Desktop 1440x900 | Phone 390x844 |
 |---|---|---|
-| Statewide 2D, idle | 16.7 / 16.8 | 16.7 / 16.8 |
-| Statewide 2D, panning | 16.7 / 149.9 | 16.7 / 150.0 |
-| Sierra 3D, idle | 16.7 / 16.7 | 16.7 / 16.7 |
-| Sierra 3D, panning | 16.7 / 83.3 | 16.7 / 16.8 |
-| Sierra 3D, turning and zooming | 16.7 / 83.2 | 16.7 / 16.8 |
+| Statewide 2D, idle | 16.7 / 16.8 | 16.7 / 16.7 |
+| Statewide 2D, panning | 16.7 / 33.4 | 16.7 / 33.4 |
+| Sierra 3D, idle | 16.7 / 16.8 | 16.7 / 16.7 |
+| Sierra 3D, panning | 16.7 / 16.7 | 16.7 / 33.3 |
+| Sierra 3D, turning and zooming | 16.7 / 16.7 | 16.7 / 16.8 |
+
+The flow itself is drawn 25 to 30 times per second at rest and about 50 to 60 times while the map moves. Single longer frames remain, up to 217 ms, when new tiles arrive. Measured GPU time per desktop frame: 8 ms in the intro, 7 ms for the resting state view, 13 ms in 3D (10 ms of that is the map itself).
 
 ## Guided tour
 

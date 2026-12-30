@@ -8,6 +8,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { creditFit, flightSpeed, tourAutoplay, tourControls, tourLinks, tourStops } from './verify-tour.mjs';
+import { flowDirection, flowIntro, flowLateTiles, flowMotion, flowReduced, flowSkip } from './verify-flow.mjs';
 import { frameTimes, terrainControls, terrainFallback, terrainPick, terrainTour } from './verify-terrain.mjs';
 
 // With VERIFY_URL set, test that site. Otherwise serve dist/ on a free port from the OS: fixed ports collide with other projects' preview servers.
@@ -86,6 +87,7 @@ async function run(name, options) {
     throw new Error(`${name} never became ready: ${problems.join(' | ') || 'no page errors'}; status "${await page.innerText('#status')}"`, { cause: e });
   });
   checks.loadMs = Date.now() - began;
+  await page.waitForFunction(() => window.riverMap.flow.status.phase === 'done', null, { timeout: 20000 });
   const all = await drawn('rivers');
   checks.pmtilesLoaded = tileOk > 0 && all.n > 10000;
   checks.initialTileBytes = tileBytes;
@@ -197,6 +199,13 @@ try {
     byteRanges,
     desktop: () => run('desktop', DESKTOP), mobile: () => run('mobile', PHONE),
     autoplayDesktop: () => tourAutoplay(browser, URL, DESKTOP), autoplayMobile: () => tourAutoplay(browser, URL, PHONE),
+  });
+  await batch({
+    introDesktop: () => flowIntro(browser, URL, DESKTOP), introMobile: () => flowIntro(browser, URL, PHONE),
+  });
+  await batch({
+    flowSkip: () => flowSkip(browser, URL), flowReduced: () => flowReduced(browser, URL), flowDirection: () => flowDirection(browser, URL),
+    flowMotionDesktop: () => flowMotion(browser, URL, DESKTOP), flowMotionMobile: () => flowMotion(browser, URL, PHONE), flowLateTiles: () => flowLateTiles(browser, URL),
   });
   await batch({
     controlsMobile: () => tourControls(browser, URL, true), links: () => tourLinks(browser, URL), credits: () => creditFit(browser, URL), terrainFallback: () => terrainFallback(browser, URL),

@@ -13,6 +13,8 @@ export interface Meta {
   /** [side-channel id, first upstream id, end of upstream range] */
   links: [number, number, number][];
   tour: TourStop[]; outline: [number, number][];
+  /** For the flow animation, see pipeline/flow.py. */
+  flow: { inflow: [id: number, km: number][]; uphill: number[] };
 }
 export type Range = [start: number, end: number];
 
@@ -21,6 +23,8 @@ export interface Reach {
   origins: { index: number; pct: number }[]; mixed: boolean; regulated: boolean; controlled: number;
   dam: Dam | null; nearDam: Dam | null; destination: string; onNetwork: boolean;
 }
+/** Per reach, in the direction it is digitized: distance from the farthest source, and pulse phase, at both ends. */
+export interface FlowTable { count: number; km: Float32Array; order: Uint8Array; startKm: Float32Array; endKm: Float32Array; startPhase: Float32Array; endPhase: Float32Array; longestKm: number }
 export interface Upstream { ranges: Range[]; reaches: number; km: number; rivers: { name: string; areaKm2: number }[] }
 
 type Column = Uint32Array | Float32Array | Uint16Array | Int16Array | Uint8Array;
@@ -73,6 +77,61 @@ export class TraceTable {
       mixed: (flags & 2) > 0, regulated: (flags & 1) > 0, onNetwork: (flags & 8) > 0, controlled: col.controlled[id],
       dam: dam < 0 ? null : meta.dams[dam], nearDam: near < 0 || near === dam ? null : meta.dams[near], destination,
     };
+  }
+
+  /**
+   * What the flow animation needs, from the network links. Reaches are numbered depth-first, so the reach that a
+   * stream runs into is the last one before it whose id range still holds it.
+   * @param waves pulses per km for each stream order. The phase grows downstream and is continuous along a river;
+   * every tributary gets its own offset, so that pulses do not march through the whole state in step.
+   */
+  flow(waves: (order: number) => number): FlowTable {
+    const { col, meta } = this;
+    const n = meta.count;
+    const order = col.order as Uint8Array;
+    const km = Float32Array.from(col.km, (v) => v / 100);
+    const into = new Int32Array(n).fill(-1);
+    const open: number[] = [];
+    for (let i = 0; i < n; i++) {
+      while (open.length && open[open.length - 1] + col.size[open[open.length - 1]] <= i) open.pop();
+      if (open.length) into[i] = open[open.length - 1];
+      open.push(i);
+    }
+    const above = new Float32Array(n);
+    for (const [id, dist] of meta.flow.inflow) above[id] = dist;
+    // A side channel starts where its main channel starts. That can lie anywhere in the numbering, so repeat until (almost) nothing changes.
+    for (let changed = true, pass = 0; changed && pass < 12; pass++) {
+      changed = false;
+      for (const [side, first, end] of meta.links) {
+        let start = 0;
+        // Usually the reach before the range is the main channel. Where that is not drawn, look at the reaches that lead into the node.
+        if (first - 1 + col.size[first - 1] === end) start = above[first - 1]; else for (let r = first; r < end; r += col.size[r]) start = Math.max(start, above[r] + km[r]);
+        if (start > above[side]) { above[side] = start; changed = true; }
+      }
+      for (let i = n - 1; i >= 0; i--) {
+        const to = into[i];
+        if (to >= 0 && above[i] + km[i] > above[to]) { above[to] = above[i] + km[i]; changed = true; }
+      }
+    }
+    const longest = new Int32Array(n).fill(-1);   // the tributary that carries the pulse on
+    for (let i = 0; i < n; i++) {
+      const to = into[i];
+      if (to >= 0 && (longest[to] < 0 || above[i] + km[i] > above[longest[to]] + km[longest[to]])) longest[to] = i;
+    }
+    const [startKm, endKm, startPhase, endPhase] = [above, new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+    let longestKm = 0;
+    for (let i = 0; i < n; i++) {
+      const to = into[i];
+      endKm[i] = startKm[i] + km[i];
+      longestKm = Math.max(longestKm, endKm[i]);
+      endPhase[i] = to >= 0 && longest[to] === i ? startPhase[to] : (i * 0.618034) % 1;
+      startPhase[i] = endPhase[i] - km[i] * waves(order[i]);
+    }
+    for (const i of meta.flow.uphill) {
+      [startKm[i], endKm[i]] = [endKm[i], startKm[i]];
+      [startPhase[i], endPhase[i]] = [endPhase[i], startPhase[i]];
+    }
+    return { count: n, km, order, startKm, endKm, startPhase, endPhase, longestKm };
   }
 
   /** Trace id of an NHDPlus COMID. */

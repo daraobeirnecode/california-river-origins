@@ -6,6 +6,18 @@ An interactive map and a 13-second vertical film of every NHDPlus V2.1 stream in
 
 These are shares of stream *length*, not water volume. Many desert washes are dry most of the year.
 
+## Moving water
+
+The page opens with the rivers growing from their sources to the sea in about 6 seconds, in order of distance from the source. After that, pulses of light run downstream on every stream, in the stream's own color.
+
+- Any tap, click, scroll or key skips the intro. `?tour=1` goes straight to the tour, without the intro.
+- The pause button above **3D** stops and restarts the flow. On phones it is hidden during the tour.
+- Larger rivers have longer, faster pulses. The speed shows direction and size; it is not measured water speed.
+- Canals and aqueducts stay still, as dashed lines. They are built channels, and the data does not reliably say which way they run.
+- With "reduce motion" switched on in the system, the map is still and has no intro. The play button starts the flow.
+- The steady flow is limited to 30 frames per second, stops when the tab is hidden, and draws fewer small streams if the device is slow.
+- Code: `src/flow.ts`, `src/flow-worker.ts`. Method and frame times: [BUILD_REPORT.md](BUILD_REPORT.md).
+
 ## Guided tour
 
 **Tour** plays ten stops and a statewide ending: Shasta Lake, Feather, American, the Delta, Tuolumne, Kern, Owens and the LA Aqueduct, California Aqueduct, Colorado and the All-American Canal, Russian River.
@@ -33,9 +45,10 @@ The page opens as a flat statewide map. The **3D** button, or tilting the map, s
 npm install
 npm run dev        # development
 npm run build      # type check and production build in dist/
-npm run verify     # Playwright checks: map, tour, terrain, overlap, credits, frame times (about 2.5 minutes)
+npm run verify     # Playwright checks: map, flow, tour, terrain, overlap, credits, frame times (about 3.5 minutes)
 VERIFY_URL=https://example.vercel.app npm run verify   # same checks on a deployed site, no local server
 node scripts/record-tour.mjs tmp/tour.mp4 2.4   # 1080x1920 video of the tour at 2.4x speed, needs ffmpeg
+node scripts/record-flow.mjs tmp/flow          # intro, steady flow and 3D at real speed, phone and desktop video
 ```
 
 The processed data is in `public/data/`, so the app runs without the pipeline. The flat map makes no requests to other hosts; 3D loads elevation tiles from `s3.amazonaws.com`.
@@ -43,6 +56,10 @@ The processed data is in `public/data/`, so the app runs without the pipeline. T
 In PowerShell, set the address first: `$env:VERIFY_URL = 'https://example.vercel.app'; npm run verify`.
 
 `vercel.json` runs only the Vite build. The map needs byte-range (206), uncompressed responses for `ca-rivers.pmtiles`; `npm run verify` checks this.
+
+## Upgrade MapLibre with care
+
+In 3D, `src/flow.ts` reads MapLibre's own terrain mesh and elevation textures, which are not public API. Run `npm run verify` and look at a 3D view after any `maplibre-gl` upgrade.
 
 ## Rebuild the data
 
